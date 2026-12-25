@@ -1,0 +1,4 @@
+window.W=ms=>new Promise(r=>setTimeout(r,ms)); window.C=t=>{const b=[...document.querySelectorAll('button')].filter(x=>x.textContent.includes(t)&&!x.disabled);if(!b.length)return 'NO '+t;b[0].click();return 'ok '+t};
+window.goS=(id,dz=1.0,p=-0.45)=>{const e=window.__lab.engine,s=e.shop.stations.find(s=>s.id===id);if(!s)return 'no '+id;const r=s.pos.r||0;e.pos.set(s.pos.x+Math.sin(r)*dz,0,s.pos.z+Math.cos(r)*dz);e.yaw=r;e.pitch=p;return 'at '+id};
+window.G=()=>window.__lab.S().g; window.txt=s=>document.querySelector(s)?.innerText;
+export async function start(mode){ C('New game'); await W(300); if(mode==='sandbox') C('Sandbox'); await W(200); C('Open the workshop'); await W(2500); return G().mode; }

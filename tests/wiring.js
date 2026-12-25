@@ -1,0 +1,5 @@
+// Dev-only: real pointer events on the 3D wiring bench.
+const W = ms => new Promise(r => setTimeout(r, ms)), cv = () => document.querySelector('.board3d canvas');
+export const ev = (t, x, y, b = 0) => cv().dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, button: b, buttons: t === 'pointerup' ? 0 : 1, pointerId: 1, bubbles: true, cancelable: true, pointerType: 'mouse' }));
+export async function wire(a, b, drag = false) { const c = window.__circ, p = c.where(a), q = c.where(b); ev('pointermove', p.x, p.y); await W(60); const tip = document.querySelector('.board3d .tip')?.innerText; ev('pointerdown', p.x, p.y); if (!drag) ev('pointerup', p.x, p.y); await W(40); ev('pointermove', (p.x + q.x) / 2, (p.y + q.y) / 2 + 30); await W(40); ev('pointermove', q.x, q.y); await W(60); if (!drag) ev('pointerdown', q.x, q.y); ev('pointerup', q.x, q.y); await W(120); return tip; }
+export async function drag(x, y, dx, dy) { ev('pointermove', x, y); ev('pointerdown', x, y); for (let i = 1; i <= 6; i++) { ev('pointermove', x + dx * i / 6, y + dy * i / 6); await W(25); } ev('pointerup', x + dx, y + dy); await W(150); }

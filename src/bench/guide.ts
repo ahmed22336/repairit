@@ -1,0 +1,44 @@
+/** Works out the one sensible next step. The bench card, the marker, the camera and the automatic tool choice all read it. */
+import { activeFaults, boardWorkable, canFit, canRemove, jointQuality, needsHotAir } from '../sim/bench';
+import { DEVICES } from '../sim/devices';
+import type { DeviceState, PartDef, ToolId } from '../sim/types';
+export type Stage = 'open' | 'find' | 'fix' | 'close' | 'test';
+export interface Step { title: string; text: string; /** What the marker over the spot says. */ verb: string; part?: string; comp?: string; tool?: ToolId; phase: 'open' | 'diagnose' | 'repair' | 'close' | 'test' | 'return'; stage: Stage; /** Offered as a button instead of something to touch. */ button?: 'fit' | 'log' | 'calibrate' | 'flash' | 'backup' | 'test' | 'return'; air?: 'remove' | 'reflow'; /** Needs this before it can be done. */ sku?: string }
+export const STAGES: [Stage, string][] = [['open', 'Open'], ['find', 'Find'], ['fix', 'Fix'], ['close', 'Close'], ['test', 'Test']];
+const closure = (def: string, ids: string[]) => { const d = DEVICES[def], out = new Set<string>(), go = (i: string) => { if (i === '__never' || out.has(i)) return; out.add(i); d.parts.find(p => p.id === i)!.req.forEach(go); }; ids.forEach(go); return out; };
+/** What taking a part off, or putting it back, looks like in one word. */
+export const offVerb = (p: PartDef) => p.shape === 'screw' ? 'Unscrew' : p.shape === 'cable' ? 'Unplug' : p.tool === 'spudger' ? 'Pry open' : 'Lift out';
+export const onVerb = (p: PartDef) => p.shape === 'screw' ? 'Screw in' : p.shape === 'cable' ? 'Plug in' : 'Put back';
+const low = (s: string) => (/^[A-Z][a-z](?!-)/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+export function nextGuide(dev: DeviceState, owns: (id: string) => boolean): Step {
+  const d = DEVICES[dev.def], act = activeFaults(dev), f = act[0], comp = (id: string) => d.comps.find(c => c.id === id)!, nice = (id: string) => `${low(comp(id).name)} (${comp(id).ref})`;
+  const openTo = (ids: string[]): Step | null => {
+    const need = closure(dev.def, ids), can = d.parts.filter(x => need.has(x.id) && !dev.parts[x.id].off && canRemove(dev, x.id).ok), p = can[0]; if (!p) return null; const n = can.filter(x => x.shape === 'screw').length;
+    return { phase: 'open', stage: 'open', verb: offVerb(p), part: p.id, tool: p.tool, title: p.shape === 'screw' ? n > 1 ? `Take out ${n} screws` : 'Take out the last screw' : `${offVerb(p)} the ${low(p.name)}`, text: p.shape === 'screw' ? 'Hold the left button on the marked screw until the ring is full.' : 'Hold the left button on the marked part.' };
+  };
+  const solder = (id: string): Step => needsHotAir(comp(id).kind) ? { phase: 'repair', stage: 'fix', verb: 'Solder', air: 'reflow', title: `Solder the ${nice(id)}`, text: 'Hold the left button over the chip until all its pads are done.', comp: id, tool: 'hotair' } : { phase: 'repair', stage: 'fix', verb: 'Solder', title: `Solder the ${nice(id)}`, text: 'Hold the left button on each marked pad until the ring is full.', comp: id, tool: 'iron' };
+  const torn = d.comps.find(c => dev.comps[c.id].joints.some(j => j.damage > 0.35)), empty = d.comps.find(c => !dev.comps[c.id].present), weak = d.comps.find(c => { const s = dev.comps[c.id]; return s.present && !(s.grade === 'original' && act.some(x => x.type === 'component' && x.comp === c.id)) && (s.grade !== 'original' || dev.log.includes(`Soldered ${c.ref}`)) && s.joints.slice(0, c.pins.length).some(j => jointQuality(j) < 0.78); });
+  if (torn && boardWorkable(dev) && (empty || weak || f)) return { phase: 'repair', stage: 'fix', verb: 'Rebuild pad', title: 'Rebuild the torn pad', text: 'Hold the left button on the dark, damaged pad.', comp: torn.id, tool: 'trace' };
+  if (empty) return { phase: 'repair', stage: 'fix', verb: 'Place new part', title: `Place a new ${nice(empty.id)}`, text: 'Click the empty spot on the board.', comp: empty.id, tool: 'place', sku: empty.sku };
+  if (weak) return solder(weak.id);
+  if (f) {
+    if (f.type === 'firmware' || f.type === 'calibration') { const base = { phase: 'repair' as const, stage: 'fix' as const, verb: '' }; if (!dev.found.includes(f.id)) return { ...base, phase: 'diagnose', stage: 'find', title: 'Read the error log', text: 'Nothing is broken inside. Connect the device to the computer.', button: 'log' }; if (f.type === 'calibration') return { ...base, title: 'Calibrate it', text: 'The parts are fine. The device only lost its settings.', button: 'calibrate' }; return d.comps.some(c => c.data) && !dev.found.includes('backup') && !dev.dataLost ? { ...base, title: 'Save the customer\'s data', text: 'New firmware wipes the memory, so make a copy first.', button: 'backup' } : { ...base, title: 'Install new firmware', text: 'The software is damaged. Write a fresh copy.', button: 'flash' }; }
+    if (f.part) {
+      const p = d.parts.find(x => x.id === f.part)!, loose = f.type === 'loose';
+      if (!dev.parts[f.part].off) { const s = openTo([f.part]); if (s) return s.part === f.part ? { ...s, title: loose ? `Unplug the loose ${low(p.name)}` : `${offVerb(p)} the bad ${low(p.name)}`, text: `${f.visual ?? 'This is the cause.'} Hold the left button on it.`, stage: 'find' } : s; return { phase: 'repair', stage: 'fix', title: p.name, text: f.hint, verb: 'Here', part: p.id }; }
+      if (loose) return { phase: 'repair', stage: 'fix', verb: onVerb(p), title: `Plug the ${low(p.name)} back in`, text: 'It was only loose. Hold the left button on it.', part: p.id, tool: 'hand' };
+      if (p.data && !dev.found.includes('backup') && !dev.dataLost && owns('diag')) return { phase: 'repair', stage: 'fix', verb: '', title: 'Save the customer\'s data', text: `The old ${low(p.name)} holds personal files. Copy them before you swap it.`, button: 'backup' };
+      return { phase: 'repair', stage: 'fix', verb: 'Worn out', title: `Fit a new ${low(p.name)}`, text: `The old one is ${dev.parts[p.id].cond < 40 ? 'worn out' : 'faulty'}. Swap it for a new one.`, part: p.id, button: 'fit', sku: p.sku };
+    }
+    if (!boardWorkable(dev)) { const s = openTo(d.boardReq); if (s) return s; }
+    const c = f.comp ?? f.trace![2]; if (!dev.found.includes(f.id)) return { phase: 'diagnose', stage: 'find', verb: 'Inspect', title: 'Find the broken part', text: `Click the marked part to look at it closely.`, comp: c, tool: 'microscope' };
+    if (f.type === 'dirt') return { phase: 'repair', stage: 'fix', verb: 'Clean', title: `Clean the ${nice(c)}`, text: `${f.visual ?? ''} Hold the left button and brush until it is clean.`.trim(), comp: c, tool: 'brush', sku: 'ipa' };
+    if (f.type === 'joint') return { phase: 'repair', stage: 'fix', verb: 'Solder', title: `Solder the ${nice(c)} again`, text: `${f.visual ?? 'Its solder is cracked.'} Hold the left button on each marked pad.`, comp: c, tool: 'iron' };
+    if (f.type === 'trace') return { phase: 'repair', stage: 'fix', verb: 'Drag to the other ring', title: 'Bridge the broken track', text: 'Press on one orange ring and drag a wire to the other.', comp: c, tool: 'trace', sku: 'wire' };
+    if (needsHotAir(comp(c).kind)) return owns('hotair') ? { phase: 'repair', stage: 'fix', verb: 'Heat', air: 'remove', title: `Remove the bad ${nice(c)}`, text: 'Hold the left button over the chip until it lifts off.', comp: c, tool: 'hotair' } : { phase: 'repair', stage: 'fix', verb: '', title: 'You need hot air', text: 'This chip has pads underneath. Buy a hot-air station, or swap the whole board under Parts.', comp: c };
+    const clear = dev.comps[c].joints.every(j => j.solder < 0.15); return clear ? { phase: 'repair', stage: 'fix', verb: 'Take out', title: `Take out the bad ${nice(c)}`, text: 'It is free now. Click it to lift it off.', comp: c, tool: 'place' } : { phase: 'repair', stage: 'fix', verb: 'Remove solder', title: `Free the bad ${nice(c)}`, text: 'Hold the left button on each marked pad until its solder is gone.', comp: c, tool: 'wick' };
+  }
+  const back = [...d.parts].reverse().filter(p => dev.parts[p.id].off && canFit(dev, p.id).ok), refit = back[0]; if (refit) { const n = back.filter(p => p.shape === 'screw').length; return { phase: 'close', stage: 'close', verb: onVerb(refit), title: refit.shape === 'screw' ? n > 1 ? `Put ${n} screws back` : 'Put the last screw back' : `${onVerb(refit)} the ${low(refit.name)}`, text: 'Fixed. Now close it up: hold the left button on the marked part.', part: refit.id, tool: refit.shape === 'screw' ? 'driver' : 'hand' }; }
+  if (!dev.tested) return { phase: 'test', stage: 'test', verb: '', title: 'Test the device', text: 'Check that everything works before it goes back.', button: 'test' };
+  return { phase: 'return', stage: 'test', verb: '', title: dev.tested.pass ? 'Give it back' : 'It did not pass', text: dev.tested.pass ? 'It works. Call the customer and collect your money.' : 'Open Test to see what is still wrong.', button: dev.tested.pass ? 'return' : undefined };
+}

@@ -1,0 +1,1 @@
+declare module 'occt-import-js' { const f: (o: { locateFile: (p: string) => string }) => Promise<{ ReadStepFile(b: Uint8Array, p: unknown): { success: boolean; meshes: { attributes: { position: { array: number[] } }; index: { array: number[] } }[] } }>; export default f; }

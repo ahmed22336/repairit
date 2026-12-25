@@ -1,0 +1,14 @@
+import { useMemo, useState } from 'react';
+import { act } from '../../core/store';
+import { Btn, Check, Seg, useG } from '../kit';
+import { Icon } from '../icons';
+import { useApps, type AppId } from './apps';
+import { TOPICS } from './topics';
+export function Help({ close }: { close: () => void }) {
+  const g = useG(), go = useApps(), [q, setQ] = useState(''), l = useMemo(() => { const w = q.toLowerCase().split(/\s+/).filter(Boolean); return TOPICS.filter(t => w.every(k => `${t.q} ${t.a} ${t.tags}`.toLowerCase().includes(k))); }, [q]);
+  return <aside className="helppane" aria-label="Help"><div className="row between"><h2>Help</h2><Btn className="small" onClick={close}>Close</Btn></div><label className="find"><Icon n="search" s={17} /><input type="search" autoFocus placeholder="What do you need help with?" aria-label="Search help" value={q} onChange={e => setQ(e.target.value)} /></label><div className="stack"><Seg label="Interface" items={[['beginner', 'Beginner'], ['advanced', 'Advanced']]} value={g.fab.level} onChange={v => act(x => { x.fab.level = v; })} /><small>Advanced shows sheets, design rules, vias and grids.</small><Check label="Show hints" value={g.fab.hints} onChange={v => act(x => { x.fab.hints = v; })} /></div>{l.map(t => <details key={t.q} open={l.length < 3}><summary>{t.q}</summary><p>{t.a}</p>{t.app && <Btn className="small" onClick={() => { go(t.app!, t.arg); close(); }}>Show me</Btn>}</details>)}{!l.length && <p className="empty">Nothing found. Try one word, such as "trace" or "sell".</p>}</aside>;
+}
+/** First-use introduction of an app: one card per idea, shown once. */
+export const INTRO: Partial<Record<AppId, [string, string][]>> = {
+  pcb: [['1. Draw what is connected', 'The schematic is a plan. Pick a part on the left, click to place it, then drag from pin to pin.'], ['2. Arrange it on the board', 'Place parts brings in the parts. Drag them until the dashed lines are short, then draw copper along them.'], ['3. Check and make', 'Checks explains every problem in plain words. When it is clean, press Make this board.']], cad: [['Add solids, cut holes', 'Each shape is solid or cut away. Drag the arrows to move it, or type exact sizes on the right.'], ['Cases are built for you', 'Case for a board reads your design and makes openings, posts and a lid.']], work: [['Everything about your business', 'Board orders and production are at the top, the repair shop in the middle, money and staff below.'], ['Production in four steps', 'Choose a design, buy what is missing, run each machine, then test the result.']], store: [['Your own shop', 'Buyers look at the price, photo, description and your rating. Ship orders quickly and test before you sell.']], code: [['Programs run on your board', 'The simulator uses your schematic. A wrong wire there is a wrong wire here too.']], print: [['From model to part', 'Choose a model, turn it so few areas are red, slice it, and start.']],
+};

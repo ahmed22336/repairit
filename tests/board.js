@@ -1,0 +1,6 @@
+// Renders a finished board into a large canvas for looking at it closely.
+export async function show(id, look = {}, view = [0.7, 1.2, 1.2], zoom = 1, at = [0, 0, 0]) {
+  const { board3d, lit } = await import('/src/pcb/board3d.ts'), { finished } = await import('/src/pcb/samples.ts'), THREE = await import('/tests/three.js'); document.querySelector('#bt')?.remove(); const cv = document.createElement('canvas'); cv.id = 'bt'; cv.style.cssText = 'position:fixed;inset:0;z-index:999;width:100vw;height:100vh'; document.body.append(cv);
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true }); r.setPixelRatio(1); r.setSize(innerWidth, innerHeight, false); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; const s = new THREE.Scene(); s.background = new THREE.Color('#3a4246'); lit(s, r); const d = finished(id); if (look.mask3) d.board.mask = look.mask3; s.add(board3d(d, look)); const R = Math.hypot(d.board.w, d.board.h) / zoom, c = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 1, 2000); c.position.set(view[0] * R + at[0], view[1] * R + at[1], view[2] * R + at[2]); c.lookAt(...at); r.render(s, c); window.__b = { r, s, c }; return r.info.render.triangles;
+}
+export const hide = () => document.querySelector('#bt')?.remove();
