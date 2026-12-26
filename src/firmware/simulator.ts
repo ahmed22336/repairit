@@ -2,6 +2,7 @@
 import { clamp, mulberry, type Rng } from '../core/rng';
 import type { Circuit, PlacedPart } from '../sim/types';
 import { LED_COLORS, netlist, PART_TYPES, solve, type Diode, type Elem, type Netlist } from './circuit';
+import { BOARDS, canPwm, pinName, type BoardSpec } from './boards';
 import { compile, RuntimeFault, type Board, type Diag, type Hw, type Program } from './compiler';
 
 export interface World { light: number; temp: number; hum: number; distance: number; motion: boolean; moisture: number; buttons: Record<string, boolean>; pots: Record<string, number>; wifi: boolean; arena?: Arena }
@@ -10,15 +11,14 @@ export const world = (o: Partial<World> = {}): World => ({ light: 60, temp: 22, 
 export interface Frame { t: number; parts: Record<string, number>; lcd: string[]; robot?: { x: number; y: number; a: number; crashed: boolean }; world: { light: number; temp: number; hum: number; distance: number; motion: boolean; moisture: number }; s: number }
 export type Scenario = (t: number, w: World) => void;
 export const boardOf = (c: Circuit): Board | null => { const m = c.parts.find(p => PART_TYPES[p.type]?.mcu); return m ? (m.type as Board) : null; };
-const PWM_UNO = new Set([3, 5, 6, 9, 10, 11]), INPUT_ONLY = new Set([34, 35, 36, 39]);
 
 export class Simulation implements Hw {
   frames: Frame[] = []; serialOut = ''; serialTotal = 0; issues: string[] = []; fault: string | null = null; faultLine = 0; burnt = new Set<string>();
   volts: Float64Array = new Float64Array(1); led: Record<string, number> = {}; private servo: Record<string, number> = {};
-  private t = 0; private nl: Netlist; private mcu: PlacedPart; private board: Board; private vcc: number; private mode: number[] = []; private out: number[] = []; private tones: Record<number, number> = {}; private rise: Record<number, number> = {};
+  private t = 0; private nl: Netlist; private mcu: PlacedPart; private board: Board; private spec: BoardSpec; private vcc: number; private mode: number[] = []; private out: number[] = []; private tones: Record<number, number> = {}; private rise: Record<number, number> = {};
   private echoReady: Record<string, number> = {}; private objs: { cls: string; a: any[]; pin: number; angle: number; text: string[]; cx: number; cy: number; on: boolean }[] = []; private dirty = true; private worldSeen = ''; private lastFrame = -1e9; private lastPhys = 0; private r: Rng; private input = ''; private program: Program | null = null; private key = ''; private wifiAt = -1;
   constructor(public circuit: Circuit, public world: World, private scenario?: Scenario, seed = 7, private frameUs = 20000) {
-    this.nl = netlist(circuit); this.mcu = circuit.parts.find(p => PART_TYPES[p.type]?.mcu)!; this.board = this.mcu.type as Board; this.vcc = this.board === 'uno' ? 5 : 3.3; this.r = mulberry(seed);
+    this.nl = netlist(circuit); this.mcu = circuit.parts.find(p => PART_TYPES[p.type]?.mcu)!; this.board = this.mcu.type as Board; this.spec = BOARDS[this.board]; this.vcc = this.spec.vcc; this.r = mulberry(seed);
   }
   start(p: Program) { this.program = p; try { this.scenario?.(0, this.world); p.setup(); } catch (e) { this.crash(e); } }
   /** Run loop() until virtual time reaches `seconds`. */
@@ -37,10 +37,10 @@ export class Simulation implements Hw {
     if (us > 120e6) throw new RuntimeFault('Watchdog reset: a single delay longer than two minutes', 0);
     while (this.t < end) { const next = Math.min(end, this.lastPhys + 10000); this.t = next; if (next >= this.lastPhys + 10000) this.physics(); }
   }
-  private chk(p: number) { const n = this.pinName(p); if (!PART_TYPES[this.mcu.type].pins.some(x => x.n === n)) this.issue(`Pin ${p} does not exist on this board or is not broken out.`); return p; }
-  private pinName(p: number) { return this.board === 'uno' && p >= 14 ? `A${p - 14}` : `D${p}`; }
+  private chk(p: number) { const n = this.pinName(p); if (p !== this.spec.led && !PART_TYPES[this.mcu.type].pins.some(x => x.n === n)) this.issue(`Pin ${p} does not exist on this board or is not broken out.`); return p; }
+  private pinName(p: number) { return pinName(this.board, p); }
   private node(p: number) { return this.nl.node(`${this.mcu.id}.${this.pinName(p)}`); }
-  pinMode(p: number, m: number) { this.chk(p); if (this.board === 'esp32' && INPUT_ONLY.has(p) && m !== 0) this.issue(`GPIO ${p} is input-only on the ESP32.`); this.mode[p] = m; this.dirty = true; }
+  pinMode(p: number, m: number) { this.chk(p); if (this.spec.inputOnly?.includes(this.pinName(p)) && m !== 0) this.issue(`Pin ${this.pinName(p)} is input-only on the ${this.spec.name}.`); this.mode[p] = m; this.dirty = true; }
   digitalWrite(p: number, v: number) {
     this.chk(p); if (this.mode[p] !== 1) this.issue(`digitalWrite(${p}) without pinMode(${p}, OUTPUT): the pin is not driven.`);
     if ((this.out[p] ?? 0) !== v) { this.out[p] = v; this.dirty = true; delete this.tones[p]; }
@@ -48,10 +48,10 @@ export class Simulation implements Hw {
   }
   digitalRead(p: number) { this.chk(p); if (this.mode[p] === 1) return this.out[p] ? 1 : 0; const v = this.read(p); return v === null ? (this.r() > 0.5 ? 1 : 0) : v > this.vcc * 0.5 ? 1 : 0; }
   analogWrite(p: number, v: number) {
-    this.chk(p); if (this.board === 'uno' && !PWM_UNO.has(p)) { this.issue(`Pin ${p} has no PWM on the Uno: analogWrite only switches it fully on or off.`); v = v >= 128 ? 255 : 0; }
+    this.chk(p); if (!canPwm(this.board, this.pinName(p))) { this.issue(`Pin ${this.pinName(p)} has no PWM on the ${this.spec.name}: analogWrite only switches it fully on or off.`); v = v >= 128 ? 255 : 0; }
     this.mode[p] = 1; const d = clamp(v / 255); if (this.out[p] !== d) { this.out[p] = d; this.dirty = true; }
   }
-  analogRead(p: number) { if (this.board === 'uno' && p < 6) p += 14; this.chk(p); if (this.board === 'uno' && p < 14) { this.issue(`Pin ${p} is not an analog input.`); return 0; } const mx = this.board === 'uno' ? 1023 : 4095, v = this.read(p); return Math.round(clamp((v === null ? this.r() * this.vcc : v) / this.vcc + (this.r() - 0.5) * 0.003) * mx); }
+  analogRead(p: number) { if (this.spec.num.A0 === 14 && p < 8) p += 14; if (this.spec.num.A0 === 54 && p < 16) p += 54; this.chk(p); if (!this.spec.analog.includes(this.pinName(p)) && !(this.board === 'esp32' && (p === 36 || p === 39))) { this.issue(this.spec.analog.length ? `Pin ${this.pinName(p)} is not an analog input.` : `The ${this.spec.name} has no analog inputs. Use a converter chip or another board.`); return 0; } const mx = this.spec.adc, v = this.read(p); return Math.round(clamp((v === null ? this.r() * this.vcc : v) / this.vcc + (this.r() - 0.5) * 0.003) * mx); }
   /** Node voltage, or null when nothing defines the level (a floating input). */
   private read(p: number): number | null {
     this.settle(); const n = this.node(p); if (n < 0) return null; const k = `${this.mcu.id}.${this.pinName(p)}`;
@@ -59,7 +59,7 @@ export class Simulation implements Hw {
     return this.volts[n];
   }
   pulseIn(p: number, level: number, timeout: number) {
-    this.chk(p); const s = this.parts('sonar').find(q => this.nl.node(`${q.id}.ECHO`) === this.node(p) && this.node(p) > 0);
+    this.chk(p); const me = this.node(p), via = (q: PlacedPart) => { const e = this.nl.node(`${q.id}.ECHO`); if (me <= 0) return false; if (e === me) { if (this.vcc < 4) this.issue('ECHO gives 5 V, but this board only stands 3.3 V. Put a resistor divider in between.'); return true; } return this.parts('resistor').some(r => { const a = this.nl.node(`${r.id}.1`), b = this.nl.node(`${r.id}.2`); return (a === e && b === me) || (b === e && a === me); }); }, s = this.parts('sonar').find(via);
     if (s && level === 1 && this.powered(s) && this.echoReady[s.id] !== undefined && this.t - this.echoReady[s.id] < 30000) { delete this.echoReady[s.id]; const d = this.distance(), us = Math.round(d * 58.2 * (1 + (this.r() - 0.5) * 0.01)); this.advance(450 + us); return d > 400 || us > timeout ? 0 : us; }
     this.issue(s ? (this.powered(s) ? 'pulseIn() got no echo: send a 10 microsecond pulse on TRIG first.' : 'The distance sensor has no 5 V supply.') : `pulseIn(${p}): no signal on this pin.`); this.advance(Math.min(timeout, 1e6)); return 0;
   }
@@ -100,10 +100,10 @@ export class Simulation implements Hw {
   private build(): string {
     const e: Elem[] = [], d: (Diode & { id: string })[] = [], N = (p: PlacedPart, n: string) => this.nl.node(`${p.id}.${n}`), prev = this.volts, V = (n: number) => prev[n] ?? 0;
     const R = (a: number, b: number, r: number) => { if (a !== b) e.push({ a, b, g: 1 / r, i: 0 }); }, src = (a: number, b: number, v: number, r: number) => { if (a !== b) e.push({ a, b, g: 1 / r, i: v / r }); };
-    const m = this.mcu, rail: { n: string; v: number; r: number; max: number }[] = [{ n: '5V', v: 5, r: 0.08, max: 1.5 }, { n: '3V3', v: 3.3, r: 0.15, max: 0.6 }];
+    const m = this.mcu, rail: { n: string; v: number; r: number; max: number }[] = this.spec.rails.map(([n, v]) => v > 4 ? { n, v, r: 0.08, max: 1.5 } : { n, v, r: 0.15, max: 0.6 });
     for (const r of rail) { const n = N(m, r.n); if (n === 0) this.issue(`Short circuit: ${r.n} is wired straight to GND.`); else src(n, 0, r.v, r.r); }
     const gpio: { p: number; n: number; v: number }[] = [];
-    this.mode.forEach((md, p) => { const n = this.node(p); if (n <= 0) return; if (md === 1) { const v = (this.out[p] ?? 0) * this.vcc; src(n, 0, v, 25); gpio.push({ p, n, v }); } else if (md === 2) src(n, 0, this.vcc, 35000); });
+    this.mode.forEach((md, p) => { const n = this.node(p); if (n <= 0) return; if (md === 1) { gpio.push({ p, n, v: (this.out[p] ?? 0) * this.vcc }); } else if (md === 2) src(n, 0, this.vcc, 35000); });
     for (const p of this.circuit.parts) switch (p.type) {
       case 'resistor': R(N(p, '1'), N(p, '2'), Math.max(1, p.props.ohms)); break;
       case 'button': R(N(p, '1'), N(p, '2'), this.world.buttons[p.id] ? 0.2 : 1e10); break;
@@ -120,7 +120,10 @@ export class Simulation implements Hw {
       }
       case 'l298n': { const g = N(p, 'GND'), vg = V(g), vs = V(N(p, '12V')) - vg, on = vs > 5; for (const [en, i1, i2, o1, o2] of [['ENA', 'IN1', 'IN2', 'OUT1', 'OUT2'], ['ENB', 'IN3', 'IN4', 'OUT3', 'OUT4']]) { const e0 = this.wiredPin(p, en) ? clamp((V(N(p, en)) - vg) / this.vcc) : 1; for (const [i, o] of [[i1, o1], [i2, o2]]) { R(N(p, i), g, 20000); if (on && e0 > 0.02) src(N(p, o), g, V(N(p, i)) - vg > 2.3 ? (vs - 1.6) * e0 : 0, 1.2); } if (this.wiredPin(p, en)) R(N(p, en), g, 20000); } break; }
     }
-    this.volts = solve(this.nl.count, e, d); this.gsum = []; for (const x of e) { this.gsum[x.a] = (this.gsum[x.a] ?? 0) + x.g; this.gsum[x.b] = (this.gsum[x.b] ?? 0) + x.g; }
+    // PWM pins are fully on for part of each cycle, so solve every phase and average. An LED then dims the way a real one does.
+    const duty = gpio.map(q => q.v / this.vcc), cuts = [...new Set([0, 1, ...duty])].sort((a, b) => a - b), sum = new Float64Array(this.nl.count), amps = d.map(() => 0);
+    for (let i = 1; i < cuts.length; i++) { const w = cuts[i] - cuts[i - 1], v = solve(this.nl.count, [...e, ...gpio.map((q, k) => ({ a: q.n, b: 0, g: 1 / 25, i: duty[k] >= cuts[i] ? this.vcc / 25 : 0 }))], d); v.forEach((x, k) => { sum[k] += x * w; }); d.forEach((x, k) => { amps[k] += x.current * w; }); }
+    d.forEach((x, k) => { x.current = amps[k]; }); for (const q of gpio) e.push({ a: q.n, b: 0, g: 1 / 25, i: 0 }); this.volts = sum; this.gsum = []; for (const x of e) { this.gsum[x.a] = (this.gsum[x.a] ?? 0) + x.g; this.gsum[x.b] = (this.gsum[x.b] ?? 0) + x.g; }
     for (const x of d) { const mA = x.current * 1000; this.led[x.id] = clamp(mA / 12); if (mA > 45 && !this.burnt.has(x.id)) { this.burnt.add(x.id); this.led[x.id] = 0; this.dirty = true; this.issue(`LED burnt out: ${mA.toFixed(0)} mA. Add a series resistor.`); } }
     for (const q of gpio) { const mA = Math.abs(q.v - this.volts[q.n]) / 25 * 1000; if (mA > 42) this.issue(`Pin ${this.pinName(q.p)} is overloaded (${mA.toFixed(0)} mA). Use a relay or driver for this load.`); }
     for (const r of rail) { const n = N(m, r.n); if (n > 0 && (r.v - this.volts[n]) / r.r > r.max) this.issue(`The ${r.n} rail is overloaded. Check for a short circuit.`); }
@@ -150,11 +153,11 @@ export class Simulation implements Hw {
     if (this.t - this.lastFrame >= this.frameUs) { this.lastFrame = this.t; this.frames.push(this.frame()); }
   }
   private frame(): Frame {
-    const parts: Record<string, number> = {}; let lcd: string[] = [];
+    const parts: Record<string, number> = {}; let lcd: string[] = []; { const l = this.spec.led, on = l >= 0 && this.mode[l] === 1 ? this.out[l] ?? 0 : -1; parts[this.mcu.id] = on < 0 ? 0 : this.board === 'bluepill' ? 1 - on : on; }
     for (const p of this.circuit.parts) switch (p.type) {
       case 'led': parts[p.id] = this.burnt.has(p.id) ? -1 : this.led[p.id] ?? 0; break; case 'relay': parts[p.id] = this.led[p.id] ?? 0; break; case 'servo': parts[p.id] = this.servo[p.id] ?? 90; break; case 'motor': parts[p.id] = this.pv(p, 'A') - this.pv(p, 'B'); break;
       case 'pump': parts[p.id] = this.pv(p, '+') - this.pv(p, '-') > 3 ? 1 : 0; break; case 'buzzer': parts[p.id] = this.pv(p, '+') - this.pv(p, '-') > 1.2 ? 1 : 0; break;
-      case 'lcd': case 'oled': { const [sda, scl] = this.board === 'uno' ? ['A4', 'A5'] : ['D21', 'D22'], o = this.objs.find(q => q?.cls === 'LiquidCrystal_I2C' && q.on), ok = this.nl.node(`${p.id}.SDA`) === this.nl.node(`${this.mcu.id}.${sda}`) && this.nl.node(`${p.id}.SCL`) === this.nl.node(`${this.mcu.id}.${scl}`); if (!ok && o) this.issue(`LCD not found on I2C. SDA belongs on ${sda} and SCL on ${scl}.`); if (ok && o && Number(o.a[0]) === 0x27 && this.powered(p)) lcd = o.text.map(s => s.slice(0, 16)); parts[p.id] = lcd.length ? 1 : 0; break; }
+      case 'lcd': case 'oled': { const { sda, scl } = this.spec, o = this.objs.find(q => q?.cls === 'LiquidCrystal_I2C' && q.on), ok = this.nl.node(`${p.id}.SDA`) === this.nl.node(`${this.mcu.id}.${sda}`) && this.nl.node(`${p.id}.SCL`) === this.nl.node(`${this.mcu.id}.${scl}`); if (!ok && o) this.issue(`LCD not found on I2C. SDA belongs on ${sda} and SCL on ${scl}.`); if (ok && o && Number(o.a[0]) === 0x27 && this.powered(p)) lcd = o.text.map(s => s.slice(0, 16)); parts[p.id] = lcd.length ? 1 : 0; break; }
       default: if (PART_TYPES[p.type].power) this.powered(p);
     }
     const w = this.world, a = w.arena; return { t: this.t / 1e6, parts, lcd, robot: a ? { x: a.x, y: a.y, a: a.a, crashed: a.crashed } : undefined, world: { light: w.light, temp: w.temp, hum: w.hum, distance: a ? this.distance() : w.distance, motion: w.motion, moisture: w.moisture }, s: this.serialTotal };

@@ -9,7 +9,7 @@ export interface CompDef {
   id: string; ref: string; name: string; kind: CompKind; sku: string; x: number; z: number; rot?: number;
   pins: string[]; fn: string[]; drives?: string[]; data?: boolean;
 }
-export type PartShape = 'screw' | 'box' | 'cyl' | 'pcb' | 'cable' | 'battery' | 'padShell' | 'fan' | 'glass' | 'drive' | 'heatsink' | 'speaker' | 'panel';
+export type PartShape = 'screw' | 'box' | 'cyl' | 'pcb' | 'cable' | 'battery' | 'padShell' | 'fan' | 'glass' | 'drive' | 'heatsink' | 'speaker' | 'panel' | 'motor' | 'lens' | 'module' | 'strip' | 'printhead';
 export interface PartDef {
   id: string; name: string; shape: PartShape; pos: [number, number, number]; size: [number, number, number];
   out: [number, number, number]; req: string[]; tool: 'driver' | 'spudger' | 'hand' | 'hotair';
@@ -25,7 +25,7 @@ export interface DeviceDef {
   id: string; name: string; models: string[]; value: number; labor: number; cam: number; unlock: string;
   volts: number; amps: number; boardSku: string; boardReq: string[]; scale: number;
   board: { w: number; d: number; color: string }; parts: PartDef[]; nets: Record<string, NetDef>; comps: CompDef[];
-  fns: string[]; faults: FaultDef[]; accent: string; usb: boolean;
+  fns: string[]; faults: FaultDef[]; accent: string; usb: boolean; /** Housing of the devices in gear.ts. */ look?: import('./gear').GearLook;
 }
 export interface Joint { solder: number; wet: number; damage: number }
 export interface CompState { present: boolean; grade: Grade; cond: number; joints: Joint[]; dirt: number }
@@ -50,7 +50,7 @@ export type OrderStatus = 'offered' | 'accepted' | 'done' | 'closed' | 'declined
 export interface Order {
   id: string; customer: string; device: DeviceState; symptom: string[]; budget: number; quote: number; fair: number; deadline: number;
   diff: number; request: RequestType; status: OrderStatus; created: number; attempts: number; explained: boolean; inspected: boolean;
-  contract?: string; urgent?: boolean; parent?: string; outcome?: string; place: 'counter' | 'shelf' | 'bench' | 'carried' | 'gone';
+  contract?: string; urgent?: boolean; /** Training device from the repair manual. */ practice?: boolean; /** Used after the repair, so the customer can be shown that it works. */ tried?: boolean; /** Came in through the lockers, so nobody waits at the counter. */ locker?: boolean; parent?: string; outcome?: string; place: 'counter' | 'shelf' | 'bench' | 'carried' | 'gone'; /** The friend holding it or working on it; missing for the host. */ by?: string;
 }
 export interface Review { id: string; name: string; stars: number; text: string; day: number }
 export interface Ledger { day: number; min: number; cat: string; text: string; amount: number }
@@ -91,6 +91,7 @@ export interface GameState {
   ledger: Ledger[]; reviews: Review[]; history: HistoryEntry[]; journal: string[]; milestones: Record<string, number>; events: MarketEvent[];
   stats: { repairs: number; failed: number; pcb: number; projects: number; prints: number; served: number; revenue: number; expenses: number; satisfaction: number[]; joints: number };
   layout: Record<string, Placement>; style: { wall: string; floor: string; light: string; desk: string; decor: string[] };
+  /** Three small goals for each day. */ goals?: { day: number; list: { id: string; need: number; from: number; done: boolean }[] }; /** Counters behind the goals. */ tally?: Record<string, number>; /** Devices left in the lockers overnight. */ drops?: { order: string; box: number }[];
   showcase: string[]; filament: string; tutorial: number; drawers: string[]; toasts: { id: string; text: string; kind: 'good' | 'bad' | 'info' }[];
   /** PCB business, store, mail and courses. */ fab: Fab;
 }

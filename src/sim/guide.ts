@@ -1,4 +1,5 @@
 /** What to do next, always read from the actual state so it never gets out of step with the player. */
+import { mine } from '../core/me';
 import { TIERS } from './catalog';
 import { journey } from './courses';
 import { fmtAbs, money, owns } from './game';
@@ -12,11 +13,11 @@ export const TOUR: { id: string; title: string; text: string; at?: string; done:
   { id: 'laptop', title: 'Open the laptop', text: 'Press O. This is where you buy parts, tools and a bigger workshop.', at: 'computer', done: g => has(g, 'laptop') },
 ];
 function repair(g: GameState): Goal | null {
-  const name = (c: string) => g.customers[c]?.name ?? 'the customer', car = g.orders.find(o => o.place === 'carried'), bench = g.orders.find(o => o.place === 'bench'), wait = g.queue.find(q => q.kind !== 'pickup'), pick = g.queue.find(q => q.kind === 'pickup'), first = !g.stats.repairs;
-  if (car) return car.device.tested ? { title: 'Return the device', text: car.contract ? 'Bring it to the reception counter to ship it.' : `Bring it to the reception counter. ${name(car.customer)} will be called.`, at: 'counter' } : { title: 'Take it to the repair desk', text: 'Follow the yellow arrow to the bench and press E.', at: 'repairDesk' };
+  const name = (c: string) => g.customers[c]?.name ?? 'the customer', car = g.orders.find(o => o.place === 'carried' && mine(o)), bench = g.orders.find(o => o.place === 'bench' && mine(o)) ?? g.orders.find(o => o.place === 'bench'), wait = g.queue.find(q => q.kind !== 'pickup'), pick = g.queue.find(q => q.kind === 'pickup'), first = !g.stats.repairs;
+  if (car) return car.device.tested ? { title: 'Return the device', text: car.locker ? 'Bring it to the lockers beside the front door.' : car.contract ? 'Bring it to the reception counter to ship it.' : `Bring it to the reception counter. ${name(car.customer)} will be called.`, at: car.locker ? 'lockers' : 'counter' } : { title: 'Take it to the repair desk', text: 'Follow the yellow arrow to the bench and press E.', at: 'repairDesk' };
   if (pick) return { title: 'Hand it over', text: `${name(pick.customer)} is coming to reception. Walk up and press E to get paid.`, at: 'counter' }; if (first && bench) return { title: bench.device.tested ? 'Give it back' : 'Repair it', text: 'Follow the yellow arrow to the repair desk and press E.', at: 'repairDesk' };
   if (first && !wait && g.orders.some(o => o.status === 'accepted')) return { title: 'Collect the device', text: 'It is on the reception counter. Press E there to pick it up.', at: 'counter' }; if (wait) return { title: first ? 'Meet your first customer' : 'Someone is waiting', text: `Follow the yellow arrow to ${name(wait.customer)} and press E.`, at: 'counter' };
-  const ready = g.orders.find(o => o.status === 'accepted' && o.device.tested && o.place !== 'counter'); if (ready) return { title: 'Ready to return', text: `${ready.device.model} is tested. Take it to reception.`, at: ready.place === 'bench' ? 'repairDesk' : 'shelf' }; if (bench) return { title: 'On the bench', text: `${bench.device.model}, due ${fmtAbs(bench.deadline)}.`, at: 'repairDesk' };
+  const ready = g.orders.find(o => o.status === 'accepted' && o.device.tested && o.place !== 'counter'); if (ready) return { title: 'Ready to return', text: `${ready.device.model} is tested. Take it to ${ready.locker ? 'the lockers' : 'reception'}.`, at: ready.place === 'bench' ? 'repairDesk' : 'shelf' }; if (bench) return { title: 'On the bench', text: `${bench.device.model}, due ${fmtAbs(bench.deadline)}.`, at: 'repairDesk' };
   const next = g.orders.filter(o => o.status === 'accepted').sort((a, b) => a.deadline - b.deadline)[0]; return next ? { title: 'Next job', text: `${next.device.model}, due ${fmtAbs(next.deadline)}. It is on the ${next.place}.`, at: next.place === 'shelf' ? 'shelf' : 'counter' } : null;
 }
 export function objective(g: GameState): Goal {

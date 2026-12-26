@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { hush, sfx, speak } from '../core/audio';
 import { mulberry } from '../core/rng';
 import { act } from '../core/store';
@@ -16,9 +16,11 @@ export function Talk({ id }: { id: string }) {
   const o = g.orders.find(x => x.id === q?.order), p = g.projects.find(x => x.id === q?.project), [line, setLine] = useState(''), [done, setDone] = useState<Settlement | null>(null), [end, setEnd] = useState(false);
   const tell = (t: string) => { setLine(t); speak(t, c.look.voice); };
   useEffect(() => { const t = q?.kind === 'order' ? `${hello} ${o!.symptom[0]}` : q?.kind === 'complaint' ? o!.symptom[0] : q?.kind === 'project' ? p!.idea ? project(p!.template).idea : project(p!.template).brief : 'Hello! Is it ready?'; tell(t); return hush; }, []); // eslint-disable-line
+  /* In a room a friend may serve this person first. */ const here = g.queue.some(x => x.customer === id), acted = useRef(0), [taken, setTaken] = useState(false); useEffect(() => { if (!here && performance.now() - acted.current > 1500) setTaken(true); }, [here]);
+  if (taken) return <Win side title={c.name}><div className="stack"><p>A friend is already helping {c.name}.</p><Btn kind="primary" onClick={close}>Close</Btn></div></Win>;
   const mood = c.patience > 0.6 ? 'Relaxed' : c.patience > 0.3 ? 'Getting impatient' : 'About to leave';
   return <Win side title={c.name} sub={`${c.student ? 'Student' : c.visits ? `Returning customer, visit ${c.visits + 1}` : 'New customer'}. ${c.personality[0].toUpperCase() + c.personality.slice(1)}.`}>
-    <div className="stack" style={{ gap: '1.2rem' }}><blockquote className="quote" aria-live="polite">{line}</blockquote>
+    <div className="stack" style={{ gap: '1.2rem' }} onClickCapture={() => { acted.current = performance.now(); }}><blockquote className="quote" aria-live="polite">{line}</blockquote>
       {!end && !done && <div className="row"><span className="dim">{mood}</span><div style={{ width: '9rem' }}><Bar v={c.patience} tone={c.patience > 0.5 ? 'good' : 'bad'} label="Patience" /></div></div>}
       {done ? <div className="stack"><div className="row gapl"><Stars n={done.stars} /><b className={`mono ${done.paid >= 0 ? 'good' : 'bad'}`}>{done.paid >= 0 ? '+' : ''}{money(done.paid)}</b></div><Btn kind="primary" onClick={close}>Goodbye</Btn></div> :
         end || !q ? <Btn kind="primary" onClick={close}>Goodbye</Btn> :

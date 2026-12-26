@@ -1,0 +1,14 @@
+// Dev-only contact sheet: every device from sim/gear.ts, as a prop or as bench housing with the lid off.
+import * as THREE from '/tests/three.js';
+import { DEVICES } from '/src/sim/devices.ts'; import { gearProp } from '/src/bench/gear.ts'; import { partMesh, compBody } from '/src/bench/models.ts'; import { boardMesh, boardParts } from '/src/bench/board.ts'; import { RoomEnvironment } from '/node_modules/three/examples/jsm/environments/RoomEnvironment.js';
+import { pads } from '/src/sim/bench.ts';
+const T = (window.__sheetT ??= THREE);
+export async function sheet(mode = 'prop', ids = Object.values(DEVICES).filter(d => d.look).map(d => d.id), cols = 6) {
+  const el = document.createElement('canvas'); el.id = 'sheet'; document.getElementById('sheet')?.remove(); el.style.cssText = 'position:fixed;inset:0;z-index:9999;width:100vw;height:100vh'; document.body.append(el);
+  const r = new T.WebGLRenderer({ canvas: el, antialias: true }), W = innerWidth, H = innerHeight; r.setSize(W, H, false); r.setScissorTest(true); const env = new T.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; const full = d => { const m = new T.Group(), h = d.parts.find(p => p.shape === 'pcb').size[1]; m.add(boardMesh(d, pads, h, 2048), boardParts(d, pads, h / 2)); for (const c of d.comps) { const q = compBody(c, false, pads); q.scale.setScalar(d.scale); q.position.set(c.x, h / 2, c.z); m.add(q); } return m; }; r.toneMapping = T.ACESFilmicToneMapping; const rows = Math.ceil(ids.length / cols);
+  for (let pass = 0; pass < 2; pass++) { ids.forEach((id, i) => { const d = DEVICES[id], s = new T.Scene(); s.background = new T.Color('#5b5148'); s.environment = env; s.environmentIntensity = 0.5; s.add(new T.HemisphereLight('#fff', '#6b5a4a', 2)); const L = new T.DirectionalLight('#fff', 3); L.position.set(3, 6, 4); s.add(L); const g = new T.Group();
+    if (mode === 'board') g.add(full(d)); else if (mode === 'prop') { const p = gearProp(d); p.scale.setScalar(100); g.add(p); } else for (const p of d.parts) { if (mode === 'open' && p.id === 'cover') continue; const m = p.shape === 'pcb' ? new T.Group() : partMesh(p, d, mode === 'bad'); if (p.shape === 'pcb') m.add(full(d)); m.position.set(...(mode === 'out' ? p.out : p.pos)); g.add(m); }
+    s.add(g); const b = new T.Box3().setFromObject(g), c = b.getCenter(new T.Vector3()), R = b.getSize(new T.Vector3()).length() / 2, asp = (W / cols) / (H / rows), cam = new T.PerspectiveCamera(28, asp, 0.1, 1000); cam.position.copy(c).add((mode === 'board' ? new T.Vector3(0, 1, 0.3) : new T.Vector3(0.25, 1, 0.75)).normalize().multiplyScalar(R / Math.sin(0.244) * 0.88)); cam.lookAt(c); const x = (i % cols) * W / cols, y = H - (Math.floor(i / cols) + 1) * H / rows; r.setViewport(x, y, W / cols, H / rows); r.setScissor(x, y, W / cols, H / rows); r.render(s, cam); }); await new Promise(q => setTimeout(q, 300)); }
+  return ids.join();
+}
+window.sheet = sheet;

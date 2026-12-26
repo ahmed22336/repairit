@@ -1,4 +1,5 @@
 /** Business rules. Every function mutates a GameState draft; the UI and 3D world only call into here. */
+import { bump, goalsTick, nightDrops } from './extras';
 import { fabTick, newFab } from './fab';
 import { clamp, irange, mulberry, pick, range, uid, weighted, type Rng } from '../core/rng';
 import { activeFaults, autoRepair, createDevice, faultDefs, runTest } from './bench';
@@ -25,7 +26,7 @@ export function newGame(mode: GameState['mode'], difficulty: GameState['difficul
     customers: {}, orders: [], queue: [], nextVisit: 1440 + OPEN + 1, comebacks: [], bought: {}, stock: {}, deliveries: [], equipment: {}, research: sb ? RESEARCH.map(r => r.id) : [],
     employees: [], applicants: [], contracts: [], projects: [], models: [], printed: [], ledger: [], reviews: [], history: [], journal: [], milestones: {}, events: [],
     stats: { repairs: 0, failed: 0, pcb: 0, projects: 0, prints: 0, served: 0, revenue: 0, expenses: 0, satisfaction: [], joints: 0 },
-    layout: {}, style: { wall: '#c9cdc8', floor: 'concrete', light: 'neutral', desk: '#8a6a48', decor: [] }, showcase: [], filament: 'fil-pla', tutorial: difficulty === 'learning' && !sb ? 0 : -1, drawers: [], toasts: [], fab: { ...newFab(sb), level: difficulty === 'pro' ? 'advanced' as const : 'beginner' as const },
+    layout: {}, style: { wall: '#8a5546', floor: 'concrete', light: 'warm', desk: '#7a4f2e', decor: [] }, showcase: [], filament: 'fil-pla', tutorial: difficulty === 'learning' && !sb ? 0 : -1, drawers: [], toasts: [], fab: { ...newFab(sb), level: difficulty === 'pro' ? 'advanced' as const : 'beginner' as const },
   };
   for (const e of EQUIPMENT) if (e.start || sb) g.equipment[e.id] = 100;
   const start: [string, number][] = [['stick-module', 2], ['usb-c', 1], ['cap-ceramic', 3], ['tact-switch', 2], ['resistor', 3], ['solder', 6], ['flux', 2], ['ipa', 2], ['wire', 1], ['led', 2]];
@@ -212,10 +213,11 @@ export function settle(g: GameState, id: string, action: 'deliver' | 'refund' | 
   if (action === 'deliver' && t.pass) {
     paid = Math.round(o.quote * Math.max(0.5, 1 - late * 0.12) * (t.score < 80 ? 0.9 : 1));
     if (t.score >= 95 && r() < 0.5) paid += Math.round(o.quote * 0.1);
-    sat = clamp(t.score / 100 + (o.quote < o.fair ? 0.08 : o.quote > o.fair * 1.25 ? -0.1 : 0) - late * 0.12 - (o.device.dataLost ? (o.request === 'data' ? 0.6 : 0.25) : 0) - (boardSwap ? 0.25 : 0) - o.attempts * 0.08);
+    sat = clamp(t.score / 100 + (o.quote < o.fair ? 0.08 : o.quote > o.fair * 1.25 ? -0.1 : 0) - late * 0.12 - (o.device.dataLost ? (o.request === 'data' ? 0.6 : 0.25) : 0) - (boardSwap ? 0.25 : 0) - o.attempts * 0.08 + (o.tried ? 0.05 : 0)); if (o.tried && r() < 0.6) paid += Math.max(2, Math.round(o.quote * 0.05));
     text = o.device.dataLost && o.request === 'data' ? 'It turns on, but where are my files? I asked you to keep my data!' : boardSwap ? 'You swapped the whole board? I asked for a component repair.' : '';
     if (o.device.dataLost && o.request === 'data') paid = Math.round(paid * 0.4);
     pay(g, paid, 'Repairs', `${o.device.model} for ${c.name}`);
+    bump(g, 'earned', paid); if (t.score >= 90) bump(g, 'neat'); if (o.tried) bump(g, 'shown');
     g.stats.repairs++; milestone(g, 'repair'); if (t.score >= 95) milestone(g, 'excellent');
     if (o.device.jointWork.length) { g.stats.pcb++; milestone(g, 'pcb'); }
     addXp(g, (16 + o.diff * 12) * (0.5 + t.score / 130) * (g.difficulty === 'pro' ? 1.35 : 1));
@@ -347,7 +349,7 @@ export function endDay(g: GameState) {
   if (has(g, 'staff')) { g.applicants = g.applicants.filter(() => r() < 0.6); while (g.applicants.length < 3) g.applicants.push(makeApplicant(r)); }
   if (g.day > 3 && r() < 0.38) rollEvent(g, r);
   if (g.orders.length > 260) g.orders = g.orders.filter((o, i) => i > 60 || !['closed', 'declined'].includes(o.status) || g.comebacks.some(c => c.order === o.id));
-  g.nextVisit = abs(g) + irange(r, 4, 20); toast(g, `Day ${g.day}. The workshop is open.`, 'info');
+  g.nextVisit = abs(g) + irange(r, 4, 20); toast(g, `Day ${g.day}. The workshop is open.`, 'info'); nightDrops(g);
 }
 /** Advance game time by dm minutes. */
 export function tick(g: GameState, dm: number) {
@@ -355,7 +357,7 @@ export function tick(g: GameState, dm: number) {
   for (const d of g.deliveries.filter(x => x.arrives <= abs(g))) { give(g, d.sku, d.qty, d.grade); toast(g, `Delivery: ${SKUS[d.sku].name} x${d.qty / unitOf(d.sku)}`, 'good'); }
   g.deliveries = g.deliveries.filter(x => x.arrives > abs(g));
   if (g.mode === 'sandbox') { if (g.min >= CLOSE + 240) endDay(g); return; }
-  staffTick(g, dm);
+  staffTick(g, dm); goalsTick(g);
   const due = g.comebacks.filter(c => c.at <= abs(g)); if (due.length) { g.comebacks = g.comebacks.filter(c => c.at > abs(g)); due.forEach(c => comeback(g, c.order)); }
   if (abs(g) >= g.nextVisit && g.min < CLOSE - 40) {
     const waiting = g.queue.filter(q => q.kind !== 'pickup' && q.kind !== 'projectPickup').length, r = grng(g);

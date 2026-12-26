@@ -23,7 +23,10 @@ function reach(kind, id, log) {
 }
 const down = ([x, y]) => { ev(el(), 'mousemove', x, y); run(0.1); ev(el(), 'mousedown', x, y); }, up = ([x, y]) => { ev(el(), 'mouseup', x, y); run(0.1); };
 const holdUntil = (p, done, max = 12) => { down(p); let t = 0; while (t < max && !done()) { run(0.1); t += 0.1; } up(p); return done() ? t : -1; };
-const wait = ms => new Promise(r => setTimeout(r, ms));
+/* Hidden tabs slow timers down to one a second, so timing runs on a message channel instead. */
+const Q = [], ch = new MessageChannel(); let nid = 1e6; ch.port1.onmessage = () => { const now = performance.now(); for (const q of [...Q]) if (q.at <= now) { Q.splice(Q.indexOf(q), 1); q.f(); } if (Q.length) ch.port2.postMessage(0); };
+export const quick = () => { window.setTimeout = (f, ms = 0, ...a) => { const id = nid++; if (!Q.length) ch.port2.postMessage(0); Q.push({ id, at: performance.now() + ms, f: () => f(...a) }); return id; }; const old = window.clearTimeout.bind(window); window.clearTimeout = id => { const i = Q.findIndex(q => q.id === id); i >= 0 ? Q.splice(i, 1) : old(id); }; };
+const wait = ms => new Promise(r => window.setTimeout(r, ms));
 /** Follows the card on screen: the tool must arrive by itself, so nothing here ever picks one. */
 export async function repair(maxSteps = 90, stop = () => false) {
   const id = S().panel.order, log = [], times = {}, dev = () => S().g.orders.find(o => o.id === id).device; let last = '', same = 0;
@@ -43,7 +46,7 @@ export async function repair(maxSteps = 90, stop = () => false) {
   }
   return { log, max: true };
 }
-export async function sweep(DEVICES, ids, out, only) {
+export async function sweep(DEVICES, ids, out, only) { quick();
   const C = t => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes(t) && !x.disabled); b?.click(); return !!b; };
   for (const id of ids) for (const f of DEVICES[id].faults.filter(x => !only || only.includes(x.id))) { const t = performance.now(); let r; try {
     S().open(null); L().act(g => { g.orders = []; g.toasts = []; }); S().open({ id: 'sandbox' }); await wait(60); C(DEVICES[id].name); await wait(40); [...document.querySelectorAll('label.check')].find(l => l.querySelector('span').firstChild.textContent === f.name).querySelector('input').click(); await wait(40); C('Put it on the bench'); await wait(250);

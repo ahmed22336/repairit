@@ -1,13 +1,20 @@
 /** Circuit model: part library, netlist extraction and a nodal DC solver. */
 import type { Circuit, PlacedPart } from '../sim/types';
-export interface PinDef { n: string; x: number; y: number }
+import { BOARDS, pinLabel, type BoardSpec } from './boards';
+export interface PinDef { n: string; x: number; y: number; /** Label above (-1) or below (1) the pin. */ lab?: number }
 export interface PartType { type: string; name: string; sku: string; w: number; h: number; color: string; pins: PinDef[]; props: Record<string, number>; mcu?: boolean; power?: [number, number]; blurb: string }
 const row = (names: string, x0: number, y: number, dx = 14): PinDef[] => names.split(' ').map((n, i) => ({ n, x: x0 + i * dx, y }));
 const T = (type: string, name: string, sku: string, w: number, h: number, color: string, pins: PinDef[], blurb: string, props: Record<string, number> = {}, x: Partial<PartType> = {}): PartType => ({ type, name, sku, w, h, color, pins, blurb, props, ...x });
+/** Lays the pins of a board out in its two rows. */
+function mcuPart(b: BoardSpec): PartType {
+  const [up, low] = b.rows, n = Math.max(up.length, low.length), pi = b.look.style === 'pi', bit = b.look.style === 'bit', w = pi ? 400 : bit ? 236 : Math.max(136, n * 14 + (b.look.style === 'stick' ? 58 : b.look.style === 'uno' ? 84 : b.look.can ? 140 : 66)), h = pi ? 250 : bit ? 190 : b.look.style === 'uno' ? 130 : 120, x0 = pi ? 40 : bit ? 34 : b.look.can ? 116 : (w - (n - 1) * 14) / 2 + (b.look.style === 'uno' ? 22 : b.look.antenna ? -4 : 8);
+  return T(b.id, b.name, b.sku, w, h, b.look.color, [...up.map((k, i) => ({ n: k, x: x0 + i * 14, y: pi ? 34 : 8, lab: pi ? -1 : 1 })), ...low.map((k, i) => ({ n: k, x: x0 + i * 14, y: pi ? 48 : h - 8, lab: pi ? 1 : -1 }))], b.blurb, {}, { mcu: true });
+}
 export const LED_COLORS = ['red', 'yellow', 'green', 'blue', 'white'];
 export const PART_TYPES: Record<string, PartType> = Object.fromEntries([
   T('uno', 'Arduino Uno', 'uno', 252, 130, '#0f6b7d', [...row('GND2 D13 D12 D11 D10 D9 D8 D7 D6 D5 D4 D3 D2', 42, 8), ...row('5V 3V3 GND VIN A0 A1 A2 A3 A4 A5', 70, 122)], '5 V logic. PWM on 3, 5, 6, 9, 10, 11. I2C on A4 (SDA) and A5 (SCL).', {}, { mcu: true }),
-  T('esp32', 'ESP32 DevKit', 'esp32', 230, 120, '#24282c', [...row('GND2 D23 D22 D21 D19 D18 D5 D17 D16 D4 D2 D15', 22, 8), ...row('3V3 GND D34 D35 D32 D33 D25 D26 D27 D14 D13 5V', 22, 112)], '3.3 V logic with WiFi. I2C on 21 (SDA) and 22 (SCL). Analog on 32 to 35.', {}, { mcu: true }),
+  T('esp32', 'ESP32 DevKit', 'esp32', 310, 120, '#24282c', [...row('GND2 D23 D22 D21 D19 D18 D5 D17 D16 D4 D2 D15', 120, 8), ...row('3V3 GND D34 D35 D32 D33 D25 D26 D27 D14 D13 5V', 120, 112)], '3.3 V logic with WiFi. I2C on 21 (SDA) and 22 (SCL). Analog on 32 to 35.', {}, { mcu: true }),
+  ...Object.values(BOARDS).filter(b => b.id !== 'uno' && b.id !== 'esp32').map(mcuPart),
   T('led', 'LED', 'p-led', 34, 44, '#b23a30', [{ n: 'A', x: 10, y: 40 }, { n: 'K', x: 24, y: 40 }], 'A is the anode (+), K the cathode. Needs a series resistor.', { color: 0 }),
   T('resistor', 'Resistor', 'p-res', 64, 20, '#c9a66b', [{ n: '1', x: 6, y: 10 }, { n: '2', x: 58, y: 10 }], 'Limits current or divides voltage.', { ohms: 220 }),
   T('cap', 'Capacitor', 'p-cap', 34, 34, '#3a5f8a', [{ n: '+', x: 10, y: 30 }, { n: '-', x: 24, y: 30 }], 'Smooths a supply. No effect on DC levels.', { uf: 100 }),
@@ -39,7 +46,7 @@ export function netlist(c: Circuit): Netlist {
   const u = (a: string, b: string) => { const x = f(a), y = f(b); if (x !== y) parent.set(x, y); };
   const wired = new Set<string>();
   for (const w of c.wires) { u(w.a, w.b); wired.add(w.a); wired.add(w.b); }
-  const mcu = c.parts.find(p => PART_TYPES[p.type]?.mcu); if (mcu) u(`${mcu.id}.GND`, `${mcu.id}.GND2`);
+  const mcu = c.parts.find(p => PART_TYPES[p.type]?.mcu); if (mcu) for (const p of PART_TYPES[mcu.type].pins) if (pinLabel(p.n) !== p.n) u(`${mcu.id}.${pinLabel(p.n)}`, `${mcu.id}.${p.n}`);
   const ids = new Map<string, number>(), members: string[][] = [];
   const add = (r: string) => { if (!ids.has(r)) { ids.set(r, members.length); members.push([]); } return ids.get(r)!; };
   add(mcu ? f(`${mcu.id}.GND`) : '__gnd');

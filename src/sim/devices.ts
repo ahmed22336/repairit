@@ -1,3 +1,4 @@
+import { GEAR } from './gear';
 import type { CompDef, CompKind, DeviceDef, FaultDef, NetDef, PartDef, PartShape } from './types';
 
 /* Compact builders keep each device definition readable. Units are centimetres; y is up. */
@@ -21,28 +22,28 @@ const F = (id: string, name: string, type: FaultDef['type'], diff: number, at: s
 const controller: DeviceDef = {
   id: 'controller', name: 'Game controller', models: ['DualWave 5', 'DualWave 5 Edge', 'PadPro X'], value: 70, labor: 28, cam: 24, unlock: '', volts: 3.8, amps: 0.18,
   boardSku: 'board-controller', boardReq: ['cover', 'batt', 'pcb'], scale: 1, usb: true, accent: '#dfe3e6',
-  board: { w: 11, d: 5.6, color: '#14532d' },
+  board: { w: 13.2, d: 6.6, color: '#0f4a33' },
   parts: [
     ...screws('s', [[-5.6, -1.4], [5.6, -1.4], [-4.9, 2.6], [4.9, 2.6]], 3.0, [], 0.3, [-12, 7]),
     P('cover', 'Rear cover', 'padShell', [0, 2.0, 0], [16, 1.8, 10], [-17, 1, -3], 'spudger', ids('s', 4), { color: '#dfe3e6', ghost: true }),
     P('battplug', 'Battery connector', 'cable', [2.6, 1.7, -1.2], [1.2, 0.5, 0.8], [3.6, 2.2, -4.8], 'hand', ['cover'], { fn: ['Power'], color: '#e7e2d2' }),
     P('batt', 'Li-ion battery', 'battery', [0, 1.75, 0.6], [5, 0.8, 3.2], [13.5, 0.5, -4], 'hand', ['battplug'], { sku: 'batt-small', fn: ['Power'], color: '#3b4a57' }),
     P('ribbon', 'Touchpad ribbon', 'cable', [-3.0, 1.6, -2.3], [1.6, 0.18, 1.2], [-3.6, 1.9, -5.4], 'spudger', ['cover'], { fn: ['Touchpad'], color: '#c9762f' }),
-    ...screws('p', [[-4.6, -1.9], [4.6, -1.9]], 1.5, ['batt'], 0.24, [-12, 8.6]),
-    P('pcb', 'Main board', 'pcb', [0, 1.1, 0], [11, 0.16, 5.6], [0, 1.4, 11], 'hand', ['p1', 'p2', 'ribbon', 'batt']),
+    ...screws('p', [[-5.75, 0.62], [5.75, 0.62]], 1.5, ['batt'], 0.24, [-12, 8.6]),
+    P('pcb', 'Main board', 'pcb', [0, 1.1, 0], [13.2, 0.16, 6.6], [0, 1.4, 11.6], 'hand', ['p1', 'p2', 'ribbon', 'batt']),
     P('shell', 'Front shell', 'padShell', [0, 0.6, 0], [16, 1.4, 10], [0, 0, 0], 'hand', ['__never'], { color: '#cfd4d8' }),
   ],
   nets: { GND: N(0, 0), VBUS: N(5, 48000), VBAT: N(3.8, 21000), V3V3: N(3.3, 5200), LX: N(1.65, 5000), LY: N(1.65, 5000), RX: N(1.65, 5000), RY: N(1.65, 5000), BTN: N(3.3, 10000), DP: N(0.6, 15000, dat(12000, 3)), RMB: N(1.9, 900, sq(20000, 3.8)), XO: N(1.2, 900000, sin(24000000, 1.1)) },
   comps: [
-    C('J1', 'USB-C port', 'usb', 'usb-c', 0, -2.25, 'VBUS GND DP DP GND VBUS', 'USB charging', 'VBUS DP'),
-    C('U1', 'Charger IC', 'ic8', 'ic-charger', -1.9, -1.3, 'VBUS VBUS GND GND VBAT VBAT GND DP', 'USB charging', ''),
-    C('U2', 'Power regulator', 'ic8', 'ic-reg', 1.6, -0.9, 'VBAT VBAT GND GND V3V3 V3V3 GND VBAT', 'Power', 'V3V3'),
-    C('C5', 'Decoupling capacitor', 'cap', 'cap-ceramic', 3.2, -0.3, 'V3V3 GND', 'Power'),
+    C('J1', 'USB-C port', 'usb', 'usb-c', 0, -2.72, 'VBUS GND DP DP GND VBUS', 'USB charging', 'VBUS DP'),
+    C('U1', 'Charger IC', 'ic8', 'ic-charger', -1.75, -1.35, 'VBUS VBUS GND GND VBAT VBAT GND DP', 'USB charging', ''),
+    C('U2', 'Power regulator', 'ic8', 'ic-reg', 1.6, -1.35, 'VBAT VBAT GND GND V3V3 V3V3 GND VBAT', 'Power', 'V3V3'),
+    C('C5', 'Decoupling capacitor', 'cap', 'cap-ceramic', 1.75, -0.2, 'V3V3 GND', 'Power'),
     C('U3', 'Main microcontroller', 'qfn', 'ic-mcu', 0, 0.35, 'V3V3 GND LX LY RX RY BTN XO', 'Buttons,Wireless', 'BTN'),
-    C('LS', 'Left analog stick module', 'stick', 'stick-module', -3.9, 1.0, 'V3V3 LX LY GND BTN GND', 'Left stick', 'LX LY'),
-    C('RS', 'Right analog stick module', 'stick', 'stick-module', 3.9, 1.3, 'V3V3 RX RY GND BTN GND', 'Right stick', 'RX RY'),
+    C('LS', 'Left analog stick module', 'stick', 'stick-module', -3.9, 1.2, 'V3V3 LX LY GND BTN GND', 'Left stick', 'LX LY'),
+    C('RS', 'Right analog stick module', 'stick', 'stick-module', 3.9, 1.2, 'V3V3 RX RY GND BTN GND', 'Right stick', 'RX RY'),
     C('Y1', '24 MHz crystal', 'xtal', 'xtal', -0.2, 1.75, 'XO GND', 'Wireless,Buttons', 'XO'),
-    C('Q1', 'Rumble driver', 'mosfet', 'mosfet', -3.9, -1.2, 'RMB GND VBAT', 'Rumble', 'RMB'),
+    C('Q1', 'Rumble driver', 'mosfet', 'mosfet', -1.95, 0.15, 'RMB GND VBAT', 'Rumble', 'RMB'),
     C('SW1', 'Options button', 'switch', 'tact-switch', 1.7, 1.9, 'BTN BTN GND GND', 'Buttons'),
   ],
   fns: ['Power', 'USB charging', 'Left stick', 'Right stick', 'Buttons', 'Touchpad', 'Rumble', 'Wireless'],
@@ -156,16 +157,16 @@ const desktop: DeviceDef = {
   ],
   nets: { GND: N(0, 0), V12: N(12, 9000), V5: N(5, 1800), V3V3: N(3.3, 1500), VCORE: N(1.2, 6), SW: N(6, 9000, sq(400000, 12)), SPI: N(3.3, 9000, dat(25000, 3.3)), PWR: N(3.3, 10000), LAN: N(1.5, 90, dat(125000, 1)) },
   comps: [
-    C('J1', 'ATX power connector', 'conn', 'fpc-conn', 10.5, 3, 'V12 V5 GND V3V3', 'Power', 'V12 V5'),
+    C('J1', 'ATX power connector', 'conn', 'fpc-conn', 10.5, 4.5, 'V12 V5 GND V3V3', 'Power', 'V12 V5'),
     C('Q3', 'VRM MOSFET', 'mosfet', 'mosfet', -8, -8, 'SW GND V12', 'Power', 'SW'),
     C('L3', 'VRM choke', 'ind', 'inductor', -4, -9.4, 'SW VCORE', 'Power', 'VCORE'),
     C('C33', 'VRM capacitor', 'elcap', 'cap-electro', 1, -9.4, 'VCORE GND', 'Stability'),
     C('C34', 'VRM capacitor', 'elcap', 'cap-electro', 4, -9.4, 'VCORE GND', 'Stability'),
-    C('U1', '3V3 regulator', 'ic8', 'ic-reg', 7.8, -1, 'V5 V5 GND GND V3V3 V3V3 GND V12', 'Power', 'V3V3'),
-    C('U2', 'Chipset', 'shield', 'ic-cpu', 4, 6, 'V3V3 GND SPI LAN V5 GND PWR SPI', 'USB ports,Boot', ''),
-    C('U4', 'BIOS flash', 'ic8', 'ic-flash', -3, 9.6, 'V3V3 SPI GND SPI V3V3 SPI GND GND', 'Boot', 'SPI'),
+    C('U1', '3V3 regulator', 'ic8', 'ic-reg', 4.7, 1.5, 'V5 V5 GND GND V3V3 V3V3 GND V12', 'Power', 'V3V3'),
+    C('U2', 'Chipset', 'shield', 'ic-cpu', 6.4, 8.3, 'V3V3 GND SPI LAN V5 GND PWR SPI', 'USB ports,Boot', ''),
+    C('U4', 'BIOS flash', 'ic8', 'ic-flash', -3, 10.2, 'V3V3 SPI GND SPI V3V3 SPI GND GND', 'Boot', 'SPI'),
     C('U6', 'Network controller', 'qfn', 'ic-mcu', -9.8, 5.5, 'V3V3 GND LAN LAN SPI GND V3V3 GND', 'Network', 'LAN'),
-    C('SW1', 'Power button header', 'switch', 'tact-switch', 9.6, 10, 'PWR PWR GND GND', 'Power button'),
+    C('SW1', 'Power button header', 'switch', 'tact-switch', 11.1, 10.2, 'PWR PWR GND GND', 'Power button'),
   ],
   fns: ['Power', 'Power button', 'Graphics', 'Memory', 'Storage', 'Boot', 'Cooling', 'Network', 'USB ports', 'Stability'],
   faults: [
@@ -360,5 +361,5 @@ const speaker: DeviceDef = {
   ],
 };
 
-export const DEVICES: Record<string, DeviceDef> = Object.fromEntries([controller, arduino, speaker, phone, esp, laptop, monitor, desktop, consoleDev].map(d => [d.id, d]));
+export const DEVICES: Record<string, DeviceDef> = Object.fromEntries([controller, arduino, speaker, phone, esp, laptop, monitor, desktop, consoleDev, ...GEAR].map(d => [d.id, d]));
 export const deviceDef = (id: string) => DEVICES[id];

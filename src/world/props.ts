@@ -1,6 +1,8 @@
 /** Furniture and instruments. Each builder returns a group centred on x/z with its base at y=0 and its front facing +z. */
 import * as THREE from 'three';
 import { canvasTex, decal, Kit, labelTex, M, mat, woodMat } from './kit';
+import { gearProp } from '../bench/gear';
+import { DEVICES } from '../sim/devices';
 import { model, node, screenMat } from './models3d';
 export function table(w: number, d: number, h: number, top: THREE.Material, k = new Kit()) {
   const t = M.dark(), st = M.steel(); k.box(top, w, 0.04, d, 0, h - 0.02, 0, 0, 0.012); k.box(t, w - 0.01, 0.012, d - 0.01, 0, h - 0.046, 0, 0, 0.003);
@@ -46,8 +48,12 @@ export const signMesh = (text: string, w: number, h: number, bg = '#1b2023', fg 
 export function crate(k: Kit, x: number, y: number, z: number, s = 1) { const c = mat('#b08a5a', 0.9), e = mat('#9a774b', 0.92); k.box(c, 0.32 * s, 0.22 * s, 0.26 * s, x, y + 0.11 * s, z, 0, 0.004); k.box(e, 0.322 * s, 0.003, 0.004, x, y + 0.2205 * s, z, 0, 0); k.box(mat('#d8c9a5', 0.5), 0.05 * s, 0.002, 0.264 * s, x, y + 0.2215 * s, z, 0, 0); for (const q of [-1, 1]) { k.box(mat('#d8c9a5', 0.5), 0.05 * s, 0.05 * s, 0.002, x, y + 0.196 * s, z + q * 0.1305 * s, 0, 0); k.box(M.black(), 0.002, 0.022 * s, 0.07 * s, x + q * 0.16 * s, y + 0.16 * s, z, 0, 0); } k.face(decal('crate', 256, 160, (g, a, b) => { g.fillStyle = '#f1ecdc'; g.fillRect(0, 0, a, b); g.fillStyle = '#23292c'; g.font = '700 26px sans-serif'; g.fillText('FRAGILE', 14, 36); g.fillRect(14, 48, 120, 5); g.fillRect(14, 62, 90, 5); g.fillRect(14, 76, 104, 5); for (let i = 0; i < 40; i++) g.fillRect(14 + i * 5, 100, 1 + (i * 7) % 4, 44); }), 0.13 * s, 0.081 * s, x - 0.07 * s, y + 0.09 * s, z + 0.1312 * s, 0); }
 /** Simplified full-device model used when a device is carried, shelved or displayed. */
 /** Detailed device for the room; the small built-in version shows until the model has loaded. */
+/** Too large to lie in one hand or in a normal shelf space. */
+export const bulky = (def: string) => ['desktop', 'monitor', 'console', 'laptop'].includes(def) || (DEVICES[def]?.look?.w ?? 0) > 25;
+/** Shrinks very large things so they fit where customers and you put them. */
+export const fit = (def: string, most: number, room = 0.4) => Math.min(most, room / ((DEVICES[def]?.look?.w ?? 1) * 0.01));
 export function deviceProp(def: string): THREE.Group {
-  const lift = (m: THREE.Object3D) => { m.updateMatrixWorld(true); }, simple = () => simpleProp(def);
+  const lift = (m: THREE.Object3D) => { m.updateMatrixWorld(true); }, simple = () => simpleProp(def); if (DEVICES[def]?.look) return gearProp(DEVICES[def]);
   switch (def) {
     case 'controller': return model('controller_lod', 0.01, simple, m => { m.rotation.x = Math.PI; m.position.y = 0.036; lift(m); });
     case 'phone': return model('phone', 0.01, simple, m => { m.position.y = 0.003; const s = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 14.5), screenMat('phone', 256, 560, phoneArt, 0.55)); s.rotation.x = -Math.PI / 2; s.position.y = 0.005; node(m, 'screen')?.add(s); });

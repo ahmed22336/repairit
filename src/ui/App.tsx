@@ -1,13 +1,16 @@
+import { watchInvites } from '../play/invite';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 import { initAudio, sfx } from '../core/audio';
 import { act, S, useStore } from '../core/store';
 import { bootEngine } from '../world/engine';
 import { Bench } from './Bench';
 import { Hud } from './Hud';
+import { LockersPanel } from './Lockers';
 import { Menu, Pause } from './Menu';
 import { DayPanel, EquipmentPanel, HelpPanel, InventoryPanel, JournalPanel, OrdersPanel, SandboxPanel, ShowcasePanel } from './Misc';
 import { PrinterPanel } from './Printer';
 import { ProjectsPanel } from './Projects';
+import { QuickChat, RoomPanel, RoomStrip } from './Room';
 import { Talk } from './Talk';
 const Laptop = lazy(() => import('./laptop/Laptop').then(m => ({ default: m.Laptop })));
 const Production = lazy(() => import('./laptop/Production').then(m => ({ default: m.MachinePanel })));
@@ -16,7 +19,7 @@ let booted = false;
 function uiSounds() {
   const hit = (e: Event) => (e.target as HTMLElement).closest?.('button,[role=tab],select,input[type=checkbox],input[type=radio],a[href]') as HTMLButtonElement | null; let over: Element | null = null;
   addEventListener('pointerover', e => { const b = hit(e); if (b && b !== over && !b.disabled) sfx('hover'); over = b; }); addEventListener('click', e => { const b = hit(e); if (b && !b.disabled) sfx(b.getAttribute('role') === 'tab' ? 'tab' : 'click'); }, true); addEventListener('input', e => { const t = e.target as HTMLElement; if (/TEXTAREA/.test(t.tagName) || (t as HTMLInputElement).type === 'text' || t.isContentEditable) sfx('type'); }, true);
-  useStore.subscribe((s, p) => { if (s.panel?.id !== p.panel?.id) sfx(s.panel ? 'open' : 'close'); const a = s.g, b = p.g; if (a && b && a !== b) { if (a.level > b.level) sfx('level'); if (a.cash > b.cash + 0.5 && a.orders === b.orders) sfx('cash'); } });
+  watchInvites(); useStore.subscribe((s, p) => { if (s.panel?.id !== p.panel?.id) sfx(s.panel ? 'open' : 'close'); const a = s.g, b = p.g; if (a && b && a !== b) { if (a.level > b.level) sfx('level'); if (a.cash > b.cash + 0.5 && a.orders === b.orders) sfx('cash'); } });
 }
 export function App() {
   const cv = useRef<HTMLCanvasElement>(null), screen = useStore(s => s.screen), panel = useStore(s => s.panel), set = useStore(s => s.settings), loading = useStore(s => s.loading), has = useStore(s => !!s.g);
@@ -36,6 +39,7 @@ export function App() {
       {panel?.id === 'orders' && <OrdersPanel />}
       {panel?.id === 'showcase' && <ShowcasePanel />}
       {panel?.id === 'day' && <DayPanel />}
+      {panel?.id === 'lockers' && <LockersPanel />}
       {panel?.id === 'journal' && <JournalPanel />}
       {panel?.id === 'equipment' && <EquipmentPanel />}
       {panel?.id === 'sandbox' && <SandboxPanel />}
@@ -43,6 +47,8 @@ export function App() {
       {panel?.id === 'pause' && <Pause />}
       {panel?.id === 'laptop' && <Suspense fallback={<div className="lapwrap" />}><Laptop key={`${panel.app}:${panel.arg}`} start={panel.app} arg={panel.arg} /></Suspense>}
       {panel?.id === 'machine' && <Suspense fallback={null}><Production id={panel.machine} /></Suspense>}
+      {panel?.id === 'room' && <RoomPanel />}
+      {panel?.id !== 'room' && panel?.id !== 'laptop' && <RoomStrip />}<QuickChat />
       <Toasts />
     </>}
     {loading && <div className="loading" role="status"><h2>{loading}</h2><div className="bar acc"><span /></div></div>}

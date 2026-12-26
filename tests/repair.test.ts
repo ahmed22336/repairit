@@ -23,6 +23,13 @@ describe('device definitions', () => {
     autoRepair(dev, 1, () => 0); expect(activeFaults(dev)).toEqual([]); const t = runTest(dev); expect(t.score, JSON.stringify(t.checks.filter(c => !c.ok))).toBeGreaterThanOrEqual(80);
   });
 });
+describe('nothing hides what the player has to reach', () => {
+  for (const d of Object.values(DEVICES)) it(d.id, () => {
+    const all = (id: string, o = new Set<string>()): Set<string> => { for (const q of d.parts.find(p => p.id === id)?.req ?? []) if (!o.has(q)) { o.add(q); all(q, o); } return o; }, bad: string[] = [];
+    for (const p of d.parts) { if (p.req.includes('__never') || p.shape === 'pcb') continue; const gone = all(p.id); for (const q of d.parts) if (q !== p && !gone.has(q.id) && !q.ghost && q.pos[1] + q.size[1] / 2 > p.pos[1] + p.size[1] / 2 - 0.05 && Math.abs(q.pos[0] - p.pos[0]) < q.size[0] / 2 && Math.abs(q.pos[2] - p.pos[2]) < q.size[2] / 2 && !['box', 'padShell'].includes(q.shape)) bad.push(`${q.id} covers ${p.id}`); }
+    expect(bad).toEqual([]);
+  });
+});
 describe('measurements', () => {
   const psu = { source: 'psu' as const, volts: 3.8, limit: 1 }, off = { source: 'off' as const };
   it('shows stick drift as a shifted wiper voltage', () => { const d = mk('controller', ['drift-l']); expect(measure(d, { comp: 'ls', pin: 1 }, 'GND', 'V', psu).value).toBeCloseTo(2.21); expect(measure(d, { comp: 'rs', pin: 1 }, 'GND', 'V', psu).value).toBeCloseTo(1.65); });

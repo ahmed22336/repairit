@@ -1,3 +1,5 @@
+import { GEAR_SKUS } from './gear';
+import { BOARDS } from '../firmware/boards';
 import type { Grade } from './types';
 export type Cat = 'component' | 'module' | 'consumable' | 'electronics' | 'filament';
 export interface Sku { id: string; name: string; cat: Cat; price: number; note?: string }
@@ -9,9 +11,10 @@ export const SKUS: Record<string, Sku> = Object.fromEntries([
   s('batt-small', 'Small Li-ion battery', 'module', 11), s('batt-phone', 'Phone battery', 'module', 24), s('batt-laptop', 'Laptop battery', 'module', 58), s('screen-phone', 'Phone display', 'module', 95), s('fan', 'Cooling fan', 'module', 16), s('ssd', 'SSD drive', 'module', 48), s('ram', 'Memory module', 'module', 38), s('gpu', 'Graphics card', 'module', 260), s('cooler', 'CPU cooler', 'module', 28), s('psu-pc', 'PC power supply', 'module', 62), s('psu-console', 'Console power supply', 'module', 45), s('optical', 'Optical drive', 'module', 52), s('lcd-panel', 'LCD panel', 'module', 88), s('speaker-drv', 'Speaker driver', 'module', 9), s('relay', 'Relay module', 'module', 4),
   s('board-controller', 'Controller main board', 'module', 32), s('board-phone', 'Phone logic board', 'module', 190), s('board-laptop', 'Laptop motherboard', 'module', 240), s('board-desktop', 'PC motherboard', 'module', 130), s('board-console', 'Console main board', 'module', 210), s('board-monitor', 'Monitor board', 'module', 70), s('board-arduino', 'Arduino control board', 'module', 26), s('board-esp32', 'ESP32 node board', 'module', 34), s('board-speaker', 'Speaker audio board', 'module', 30),
   s('solder', 'Solder (10 joints)', 'consumable', 2, 'One unit covers ten joints'), s('flux', 'Flux', 'consumable', 3, 'Improves wetting'), s('ipa', 'Isopropyl cleaner', 'consumable', 2), s('wire', 'Repair wire', 'consumable', 2), s('screws', 'Screw kit', 'consumable', 3),
-  s('uno', 'Arduino Uno board', 'electronics', 14), s('esp32', 'ESP32 DevKit', 'electronics', 9), s('breadboard', 'Breadboard', 'electronics', 4), s('jumpers', 'Jumper wire set', 'electronics', 3), s('pcb-blank', 'PCB blank', 'electronics', 6, 'For permanent assembly'), s('header', 'Pin headers and connectors', 'electronics', 2),
+  s('uno', 'Arduino Uno board', 'electronics', 14), s('esp32', 'ESP32 DevKit', 'electronics', 9), ...Object.values(BOARDS).filter(b => b.id !== 'uno' && b.id !== 'esp32').map(b => s(b.sku, b.name, 'electronics', b.price, b.chip)), s('breadboard', 'Breadboard', 'electronics', 4), s('jumpers', 'Jumper wire set', 'electronics', 3), s('pcb-blank', 'PCB blank', 'electronics', 6, 'For permanent assembly'), s('header', 'Pin headers and connectors', 'electronics', 2),
   s('p-led', 'LED (project)', 'electronics', 1), s('p-res', 'Resistor kit', 'electronics', 1), s('p-cap', 'Capacitor kit', 'electronics', 1), s('p-button', 'Push button', 'electronics', 1), s('p-pot', 'Potentiometer', 'electronics', 2), s('p-ldr', 'Light sensor (LDR)', 'electronics', 1), s('p-dht', 'DHT22 climate sensor', 'electronics', 6), s('p-sonar', 'HC-SR04 distance sensor', 'electronics', 4), s('p-pir', 'PIR motion sensor', 'electronics', 3), s('p-soil', 'Soil moisture sensor', 'electronics', 3), s('p-lcd', 'I2C LCD 16x2', 'electronics', 7), s('p-servo', 'Servo motor', 'electronics', 5), s('p-motor', 'DC gear motor', 'electronics', 5), s('p-driver', 'L298N motor driver', 'electronics', 6), s('p-relay', 'Relay module (project)', 'electronics', 4), s('p-buzzer', 'Buzzer', 'electronics', 2), s('p-batt', 'Battery pack 7.4 V', 'electronics', 12), s('p-pump', 'Water pump 5 V', 'electronics', 6),
   s('fil-pla', 'PLA filament (1 kg)', 'filament', 18), s('fil-petg', 'PETG filament (1 kg)', 'filament', 23), s('fil-abs', 'ABS filament (1 kg)', 'filament', 21), s('fil-tpu', 'TPU filament (1 kg)', 'filament', 32), s('fil-cf', 'Carbon-fibre nylon (1 kg)', 'filament', 58),
+  ...GEAR_SKUS.map(x => s(x.id, x.name, 'module', x.price)),
 ].map(x => [x.id, x]));
 
 export const GRADES: Record<Grade, { label: string; price: number; rel: number; cond: number }> = {
@@ -55,14 +58,14 @@ export const equip = (id: string) => EQUIPMENT.find(e => e.id === id)!;
 export interface Research { id: string; name: string; cost: number; level: number; desc: string; req?: string }
 export const RESEARCH: Research[] = [
   { id: 'solder2', name: 'Controlled soldering', cost: 1, level: 2, desc: 'Unlocks the temperature-controlled station.' },
-  { id: 'embedded', name: 'Embedded systems', cost: 1, level: 2, desc: 'ESP32 node repairs and ESP32 student projects.' },
-  { id: 'mobile', name: 'Mobile repair', cost: 1, level: 3, desc: 'Accept smartphones.' },
+  { id: 'embedded', name: 'Embedded systems', cost: 1, level: 2, desc: 'ESP32 nodes, Raspberry Pi boxes, security cameras and ESP32 student projects.' },
+  { id: 'mobile', name: 'Mobile repair', cost: 1, level: 3, desc: 'Accept phones, tablets, watches and cameras.' },
   { id: 'smd', name: 'SMD rework', cost: 1, level: 3, desc: 'Unlocks hot-air rework.', req: 'solder2' },
   { id: 'signals', name: 'Signal analysis', cost: 1, level: 3, desc: 'Unlocks the oscilloscope.' },
   { id: 'fdm', name: '3D printing', cost: 1, level: 3, desc: 'Unlocks the FDM printer and enclosure jobs.' },
-  { id: 'computers', name: 'Computer repair', cost: 2, level: 4, desc: 'Accept laptops, desktops and monitors.', req: 'mobile' },
-  { id: 'robotics', name: 'Robotics', cost: 2, level: 5, desc: 'Robot and robotic-arm projects.', req: 'embedded' },
-  { id: 'consoles', name: 'Console repair', cost: 2, level: 5, desc: 'Accept gaming consoles.', req: 'smd' },
+  { id: 'computers', name: 'Computer repair', cost: 2, level: 4, desc: 'Accept laptops, PCs, monitors, graphics cards, TVs and projectors.', req: 'mobile' },
+  { id: 'robotics', name: 'Robotics', cost: 2, level: 5, desc: 'Drones, robot vacuums, and robot projects.', req: 'embedded' },
+  { id: 'consoles', name: 'Console repair', cost: 2, level: 5, desc: 'Accept gaming consoles and VR headsets.', req: 'smd' },
   { id: 'printpro', name: 'Advanced printing', cost: 2, level: 6, desc: 'Printer upgrades and engineering filaments.', req: 'fdm' },
   { id: 'staff', name: 'Team management', cost: 2, level: 6, desc: 'Hire technicians.' },
   { id: 'contracts', name: 'Business contracts', cost: 2, level: 5, desc: 'Bulk, school and business contracts.' },

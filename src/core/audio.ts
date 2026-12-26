@@ -1,6 +1,6 @@
 /** All sounds are synthesised, so the game ships without audio files. Short sounds vary a little each time so repeats never sound copied. */
 import { S } from './store';
-type Loop = 'sizzle' | 'air' | 'printer' | 'brush' | 'drive' | 'machine';
+type Loop = 'sizzle' | 'air' | 'printer' | 'brush' | 'drive' | 'machine' | 'rain';
 let ctx: AudioContext | null = null, master: GainNode, amb: GainNode, wet: GainNode, mus: GainNode, noiseBuf: AudioBuffer, loops: Record<string, { g: GainNode; n: AudioScheduledSourceNode[] }> = {};
 export function initAudio() {
   if (ctx) { void ctx.resume(); return; } try { ctx = new AudioContext(); } catch { return; }
@@ -24,10 +24,12 @@ const FX = {
   beep: () => tone(2100, 0.12, 'square', 0.035), good: () => { tone(620, 0.12, 'sine', 0.1); tone(930, 0.24, 'sine', 0.1, 930, 0.1); tone(1240, 0.2, 'sine', 0.03, 1240, 0.12); }, bad: () => { tone(300, 0.18, 'triangle', 0.14, 220); tone(200, 0.28, 'triangle', 0.14, 140, 0.15); }, cash: () => { noise(0.05, 5200, 0.09, 2); struck(1250, 0.12, 0.09, [1, 1.5]); struck(1670, 0.34, 0.09, [1, 1.5, 2.6], 0.08); for (let i = 0; i < 4; i++) struck(2600 * j(0.2), 0.08, 0.025, [1, 2.3], 0.16 + i * 0.05); }, level: () => [523, 659, 784, 1047, 1318].forEach((f, i) => { tone(f, 0.4, 'triangle', 0.08, f, i * 0.085); tone(f / 2, 0.4, 'sine', 0.05, f / 2, i * 0.085); }), bell: () => { struck(1560, 0.9, 0.1, [1, 1.5, 2.4, 3.8]); struck(1560, 0.7, 0.06, [1, 1.5, 2.4], 0.16); }, drawer: () => { noise(0.28, 320, 0.17, 0.9, 0, 620); tone(120, 0.07, 'sine', 0.16, 80, 0.26); }, zap: () => { noise(0.15, 3000, 0.4); tone(90, 0.3, 'sawtooth', 0.12, 40); for (let i = 0; i < 5; i++) noise(0.02, 6000, 0.2, 1, Math.random() * 0.2); }, boot: () => { [523, 659, 784].forEach((f, i) => tone(f, 0.18, 'sine', 0.07, f, i * 0.09)); },
 };
 export type Fx = keyof typeof FX;
+/** One musical note, for things that play music. */
+export const note = (hz: number, t: number, v = 0.1, type: OscillatorType = 'triangle') => tone(hz, t, type, v);
 let last: Record<string, number> = {};
 export const sfx = (n: Fx) => { if (!ctx) return; const t = ctx.currentTime; if (t - (last[n] ?? -1) < 0.025) return; last[n] = t; FX[n](); };
 /** Continuous sounds such as solder sizzle, hot air and printer motors. */
-const LOOP: Record<Loop, [BiquadFilterType, number, number, number]> = { sizzle: ['highpass', 5200, 0.7, 0.09], air: ['bandpass', 900, 0.7, 0.09], printer: ['bandpass', 1500, 1, 0.05], brush: ['bandpass', 3400, 0.8, 0.12], drive: ['bandpass', 1200, 3, 0.02], machine: ['bandpass', 420, 0.9, 0.07] };
+const LOOP: Record<Loop, [BiquadFilterType, number, number, number]> = { sizzle: ['highpass', 5200, 0.7, 0.09], air: ['bandpass', 900, 0.7, 0.09], printer: ['bandpass', 1500, 1, 0.05], brush: ['bandpass', 3400, 0.8, 0.12], drive: ['bandpass', 1200, 3, 0.02], machine: ['bandpass', 420, 0.9, 0.07], rain: ['bandpass', 2300, 0.45, 0.05] };
 export function loop(name: Loop, level: number) {
   if (!ctx) return; let l = loops[name]; const [type, freq, q, vol] = LOOP[name];
   if (!l) { if (level <= 0) return; const c = ctx, g = c.createGain(); g.gain.value = 0; g.connect(master); const n = c.createBufferSource(); n.buffer = noiseBuf; n.loop = true; const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const ns: AudioScheduledSourceNode[] = [n], lfo = (r: number, depth: number, p: AudioParam) => { const o = c.createOscillator(), a = c.createGain(); o.frequency.value = r; a.gain.value = depth; o.connect(a).connect(p); o.start(); ns.push(o); }, hum = (w: OscillatorType, h: number, v: number) => { const o = c.createOscillator(), a = c.createGain(); o.type = w; o.frequency.value = h; a.gain.value = v; o.connect(a).connect(g); o.start(); ns.push(o); return o; };

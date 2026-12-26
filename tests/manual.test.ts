@@ -1,0 +1,10 @@
+import { expect, it } from 'vitest';
+import { DEVICES } from '../src/sim/devices';
+import { newGame } from '../src/sim/game';
+import { finishPractice, manual, startPractice } from '../src/sim/manual';
+import type { Order } from '../src/sim/types';
+for (const d of Object.values(DEVICES)) it(`manual: ${d.id}`, () => { for (const f of d.faults) { const m = manual(d.id, f.id); expect(m.stages.map(s => s.stage).at(-1), f.id).toBe('test'); expect(m.stages.some(s => s.stage === 'fix'), f.id).toBe(true); expect(m.stages.flatMap(s => s.steps).length).toBeLessThan(45); } });
+it('practice gives parts and pays once', () => { const g = newGame('career', 'learning', 'T', 1), cash = g.cash, o = startPractice(g, 'phone', DEVICES.phone.faults[0].id) as Order; expect(o.place).toBe('shelf'); expect(typeof startPractice(g, 'phone', DEVICES.phone.faults[1].id)).toBe('string'); o.device.tested = { pass: true, score: 95, checks: [] } as never; finishPractice(g, o.id); expect(g.cash).toBeGreaterThan(cash); expect(g.orders.length).toBe(0); });
+import { COURSES } from '../src/sim/courses';
+import { SKUS } from '../src/sim/catalog';
+it('course rewards are real parts and tasks are reachable', () => { for (const c of COURSES) { for (const [s, n] of c.reward.items) expect(SKUS[s] && n > 0, `${c.id} ${s}`).toBeTruthy(); for (const q of c.quiz) expect(q.a[q.right]).toBeTruthy(); } const g = newGame('career', 'learning', 'T', 1), r = COURSES.find(c => c.id === 'repair')!; expect(r.practical.done(g)).toBe(false); const o = startPractice(g, 'monitor', DEVICES.monitor.faults[0].id) as Order; o.device.tested = { pass: true, score: 95, checks: [] } as never; finishPractice(g, o.id); expect(r.practical.done(g)).toBe(true); });

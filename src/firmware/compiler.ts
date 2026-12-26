@@ -2,7 +2,8 @@
  * A small, safe C++ subset compiler for Arduino-style sketches.
  * Source -> tokens -> typed closures. Player code never reaches eval() or the host: it can only call the Hw interface below.
  */
-export type Board = 'uno' | 'esp32';
+import { BOARDS, type Board } from './boards';
+export type { Board };
 export interface Hw {
   now(): number; advance(us: number): void;
   pinMode(p: number, m: number): void; digitalWrite(p: number, v: number): void; digitalRead(p: number): number;
@@ -18,7 +19,7 @@ export type Compiled = { ok: true; diags: Diag[]; bytes: number; ram: number; in
 type Tok = { k: 'id' | 'num' | 'str' | 'chr' | 'op' | 'eof'; v: string; n?: number; f?: boolean; file: string; line: number; col: number };
 class Bail extends Error {}
 const OPS = ['<<=', '>>=', '...', '==', '!=', '<=', '>=', '&&', '||', '++', '--', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<', '>>', '->', '::', '+', '-', '*', '/', '%', '=', '<', '>', '!', '&', '|', '^', '~', '?', ':', ';', ',', '.', '(', ')', '{', '}', '[', ']'];
-const LIBS: Record<string, string[]> = { 'Servo.h': ['Servo'], 'ESP32Servo.h': ['Servo'], 'DHT.h': ['DHT'], 'LiquidCrystal_I2C.h': ['LiquidCrystal_I2C'], 'WiFi.h': ['WiFi'], 'Wire.h': ['Wire'], 'Arduino.h': [] };
+const LIBS: Record<string, string[]> = { 'Servo.h': ['Servo'], 'ESP32Servo.h': ['Servo'], 'DHT.h': ['DHT'], 'LiquidCrystal_I2C.h': ['LiquidCrystal_I2C'], 'WiFi.h': ['WiFi'], 'ESP8266WiFi.h': ['WiFi'], 'Wire.h': ['Wire'], 'Arduino.h': [] };
 const TYPES: Record<string, string> = { void: 'void', bool: 'bool', boolean: 'bool', char: 'char', byte: 'byte', uint8_t: 'byte', int: 'int', short: 'i16', int16_t: 'i16', uint16_t: 'u16', word: 'u16', int32_t: 'i32', long: 'i32', uint32_t: 'u32', size_t: 'u32', float: 'float', double: 'float', String: 'String', unsigned: 'uint', auto: 'auto' };
 const MODS = new Set(['const', 'static', 'constexpr', 'volatile', 'signed', 'inline']);
 const CLASSES = new Set(['Servo', 'DHT', 'LiquidCrystal_I2C']);
@@ -35,6 +36,7 @@ const isNum = (t: T) => !(t === 'String' || t === 'void' || t.startsWith('obj:')
 export const OP_LIMIT = 4_000_000;
 
 export function compile(files: Record<string, string>, board: Board): Compiled {
+  const spec = BOARDS[board], avr = spec.avr;
   const diags: Diag[] = [];
   const rt: RT = { hw: null as unknown as Hw, g: [], ret: 0, ops: 0, cost: 0, depth: 0, inits: [] };
   const err = (t: { file: string; line: number; col: number }, msg: string) => { if (diags.filter(d => d.sev === 'error').length < 12) diags.push({ file: t.file, line: t.line, col: t.col, msg, sev: 'error' }); };
@@ -57,7 +59,7 @@ export function compile(files: Record<string, string>, board: Board): Compiled {
         const p = at(); let e = s.indexOf('\n', i); if (e < 0) e = s.length;
         const text = s.slice(i, e).replace(/\/\/.*$/, '').trim(); i = e;
         let m: RegExpMatchArray | null;
-        if ((m = text.match(/^#\s*include\s*<([^>]+)>/))) { if (!(m[1] in LIBS)) err(p, `${m[1]}: No such file or directory`); else if (m[1] === 'WiFi.h' && board === 'uno') err(p, 'WiFi.h: the Arduino Uno has no WiFi. Use an ESP32.'); else if (m[1] === 'Servo.h' && board === 'esp32') { warn(p, 'On the ESP32 the usual library is ESP32Servo.h. Accepted.'); LIBS[m[1]].forEach(x => included.add(x)); } else LIBS[m[1]].forEach(x => included.add(x)); }
+        if ((m = text.match(/^#\s*include\s*<([^>]+)>/))) { if (!(m[1] in LIBS)) err(p, `${m[1]}: No such file or directory`); else if (/WiFi\.h$/.test(m[1]) && !spec.wifi) err(p, `${m[1]}: the ${spec.name} has no WiFi. Use an ESP32.`); else if (m[1] === 'Servo.h' && board.startsWith('esp32')) { warn(p, 'On the ESP32 the usual library is ESP32Servo.h. Accepted.'); LIBS[m[1]].forEach(x => included.add(x)); } else LIBS[m[1]].forEach(x => included.add(x)); }
         else if ((m = text.match(/^#\s*include\s*"([^"]+)"/))) { if (!(m[1] in files)) err(p, `${m[1]}: No such file or directory`); else out.push(...lex(m[1]).filter(t => t.k !== 'eof')); }
         else if ((m = text.match(/^#\s*define\s+(\w+)\(/))) err(p, 'Function-like macros are not supported here. Write a function instead.');
         else if ((m = text.match(/^#\s*define\s+(\w+)\s*(.*)$/))) { const sub = lexLine(m[2], p); defines.set(m[1], sub); }
@@ -92,15 +94,15 @@ export function compile(files: Record<string, string>, board: Board): Compiled {
 
   /* ---- Types ---- */
   const wrapFn = (t: T): ((v: number) => number) => {
-    if (t === 'int') return board === 'uno' ? v => (Math.trunc(v) << 16) >> 16 : v => toI32(v);
-    if (t === 'uint') return board === 'uno' ? v => Math.trunc(v) & 0xffff : v => toI32(v) >>> 0;
+    if (t === 'int') return avr ? v => (Math.trunc(v) << 16) >> 16 : v => toI32(v);
+    if (t === 'uint') return avr ? v => Math.trunc(v) & 0xffff : v => toI32(v) >>> 0;
     if (t === 'i16') return v => (toI32(v) << 16) >> 16; if (t === 'u16') return v => toI32(v) & 0xffff;
     if (t === 'i32') return toI32; if (t === 'u32') return v => toI32(v) >>> 0;
     if (t === 'byte') return v => toI32(v) & 0xff; if (t === 'char') return v => (toI32(v) << 24) >> 24; if (t === 'bool') return v => (v ? 1 : 0);
     return v => +v;
   };
   const toI32 = (v: number) => (Number.isFinite(v) ? Math.trunc(v) % 4294967296 | 0 : 0);
-  const rank = (t: T) => ({ bool: 1, char: 1, byte: 1, i16: 1, int: 2, u16: board === 'uno' ? 3 : 2, uint: 3, i32: 4, u32: 5, float: 6 } as Record<string, number>)[t] ?? 2;
+  const rank = (t: T) => ({ bool: 1, char: 1, byte: 1, i16: 1, int: 2, u16: avr ? 3 : 2, uint: 3, i32: 4, u32: 5, float: 6 } as Record<string, number>)[t] ?? 2;
   const common = (a: T, b: T): T => { const r = Math.max(rank(a), rank(b), 2); return ['int', 'int', 'int', 'uint', 'i32', 'u32', 'float'][r]; };
   const tname = (t: T) => (t.startsWith('obj:') ? t.slice(4) : t.startsWith('arr:') ? `${t.slice(4)}[]` : ({ i32: 'long', u32: 'unsigned long', uint: 'unsigned int', i16: 'int16_t', u16: 'uint16_t' } as Record<string, string>)[t] ?? t);
   const str = (e: Ex): ((f: Fr) => string) => e.t === 'float' ? f => (+e.ev(f)).toFixed(2).replace(/^NaN$/, 'nan') : e.t === 'char' ? f => String.fromCharCode(e.ev(f) & 255) : f => String(e.ev(f));
@@ -124,11 +126,11 @@ export function compile(files: Record<string, string>, board: Board): Compiled {
     const v: Var = { t, g, slot: g ? globals.size : slots++, konst, len, used: false, name: tok.v, tok }; maxSlots = Math.max(maxSlots, slots); m.set(tok.v, v);
     if (g) ram += t.startsWith('arr:') ? (len ?? 0) * 2 : t === 'String' ? 6 : 4; return v;
   }
-  const CONST: Record<string, [T, number]> = { HIGH: ['int', 1], LOW: ['int', 0], INPUT: ['int', 0], OUTPUT: ['int', 1], INPUT_PULLUP: ['int', 2], true: ['bool', 1], false: ['bool', 0], LED_BUILTIN: ['int', board === 'uno' ? 13 : 2], DHT22: ['int', 22], DHT11: ['int', 11], WL_CONNECTED: ['int', 3], PI: ['float', Math.PI], NULL: ['int', 0], DEC: ['int', 10], HEX: ['int', 16], BIN: ['int', 2] };
-  if (board === 'uno') for (let i = 0; i < 6; i++) CONST[`A${i}`] = ['int', 14 + i]; else { CONST.A0 = ['int', 36]; CONST.A3 = ['int', 39]; CONST.A6 = ['int', 34]; CONST.A7 = ['int', 35]; }
+  const CONST: Record<string, [T, number]> = { HIGH: ['int', 1], LOW: ['int', 0], INPUT: ['int', 0], OUTPUT: ['int', 1], INPUT_PULLUP: ['int', 2], true: ['bool', 1], false: ['bool', 0], LED_BUILTIN: ['int', spec.led], DHT22: ['int', 22], DHT11: ['int', 11], WL_CONNECTED: ['int', 3], PI: ['float', Math.PI], NULL: ['int', 0], DEC: ['int', 10], HEX: ['int', 16], BIN: ['int', 2] };
+  if (spec.led < 0) delete CONST.LED_BUILTIN; for (const [k, v] of Object.entries(spec.words)) CONST[k] = ['int', v];
 
   const flush = () => { if (rt.cost) { const c = rt.cost; rt.cost = 0; rt.hw.advance(c); } };
-  const step = (line: number) => { rt.cost += board === 'uno' ? 2 : 0.2; if (rt.cost > 200) flush(); if (++rt.ops > OP_LIMIT) throw new RuntimeFault('Watchdog reset: the program never returned from this loop. Add a delay or an exit condition.', line); };
+  const step = (line: number) => { rt.cost += avr ? 2 : 0.2; if (rt.cost > 200) flush(); if (++rt.ops > OP_LIMIT) throw new RuntimeFault('Watchdog reset: the program never returned from this loop. Add a delay or an exit condition.', line); };
 
   /* ---- Built-in functions: [return type, min args, max args, implementation] ---- */
   type B = [T, number, number, (a: ((f: Fr) => any)[], ex: Ex[], tok: Tok) => (f: Fr) => any];
@@ -137,7 +139,7 @@ export function compile(files: Record<string, string>, board: Board): Compiled {
   const minmax = (fn: (a: number, b: number) => number): B[3] => a => f => fn(+a[0](f), +a[1](f));
   const BI: Record<string, B> = {
     pinMode: ['void', 2, 2, hw((h, p, m) => h.pinMode(p, m))], digitalWrite: ['void', 2, 2, hw((h, p, v) => h.digitalWrite(p, v ? 1 : 0))], digitalRead: ['int', 1, 1, hw((h, p) => h.digitalRead(p))],
-    analogWrite: ['void', 2, 2, hw((h, p, v) => h.analogWrite(p, v))], analogRead: ['int', 1, 1, hw((h, p) => { h.advance(board === 'uno' ? 100 : 20); return h.analogRead(p); })],
+    analogWrite: ['void', 2, 2, hw((h, p, v) => h.analogWrite(p, v))], analogRead: ['int', 1, 1, hw((h, p) => { h.advance(avr ? 100 : 20); return h.analogRead(p); })],
     pulseIn: ['u32', 2, 3, hw((h, p, l, t = 1e6) => h.pulseIn(p, l, t))], tone: ['void', 2, 3, hw((h, p, fr, ms = 0) => h.tone(p, fr, ms))], noTone: ['void', 1, 1, hw((h, p) => h.noTone(p))],
     ledcAttach: ['bool', 3, 3, hw((h, p) => { h.pinMode(p, 1); return 1; })], ledcWrite: ['void', 2, 2, hw((h, p, v) => h.analogWrite(p, v))],
     delay: ['void', 1, 1, hw((h, ms) => h.advance(Math.max(0, ms) * 1000))], delayMicroseconds: ['void', 1, 1, hw((h, us) => h.advance(Math.max(0, us)))], yield: ['void', 0, 0, hw(() => 0)],
@@ -249,7 +251,7 @@ export function compile(files: Record<string, string>, board: Board): Compiled {
   function near(n: string): string { const all = [...globals.keys(), ...fns.keys(), ...Object.keys(BI), ...Object.keys(CONST), 'Serial', ...scopes.flatMap(s => [...s.keys()])]; const hit = all.find(x => x.toLowerCase() === n.toLowerCase()) ?? all.find(x => Math.abs(x.length - n.length) <= 1 && n.length > 3 && lev(x, n) <= 2); return hit ? `; did you mean '${hit}'?` : ''; }
   function primary(): Ex {
     const t = cur(); pos++;
-    if (t.k === 'num') { const n = t.n!; const ty = t.f ? 'float' : /[uU]/.test(t.v.slice(1)) && !/^0x/i.test(t.v) ? 'u32' : board === 'uno' && n > 32767 ? 'i32' : n > 2147483647 ? 'u32' : 'int'; return { t: ty, ev: () => n, lit: n }; }
+    if (t.k === 'num') { const n = t.n!; const ty = t.f ? 'float' : /[uU]/.test(t.v.slice(1)) && !/^0x/i.test(t.v) ? 'u32' : avr && n > 32767 ? 'i32' : n > 2147483647 ? 'u32' : 'int'; return { t: ty, ev: () => n, lit: n }; }
     if (t.k === 'chr') { const n = t.n!; return { t: 'char', ev: () => n, lit: n }; }
     if (t.k === 'str') { let s = t.v; while (cur().k === 'str') { s += cur().v; pos++; } return { t: 'String', ev: () => s }; }
     if (t.v === '(') { const e = expr(); need(')'); return e; }
@@ -402,8 +404,8 @@ export function compile(files: Record<string, string>, board: Board): Compiled {
     for (const f of fns.values()) if (!f.defined && f.name !== 'setup' && f.name !== 'loop') err(f.tok, `undefined reference to '${f.name}'`);
   } catch (e) { if (!(e instanceof Bail)) throw e; } finally { localTypes.forEach(n => delete TYPES[n]); }
   if (diags.some(d => d.sev === 'error')) return { ok: false, diags };
-  const bytes = (board === 'uno' ? 1200 : 238000) + toks.length * (board === 'uno' ? 9 : 14) + included.size * 1900, heap = (board === 'uno' ? 188 : 21000) + ram;
-  if (board === 'uno' && heap > 2048) return { ok: false, diags: [...diags, { file: 'main.ino', line: 1, col: 1, sev: 'error', msg: `Not enough memory: global variables use ${heap} bytes of 2048` }] };
+  const bytes = (avr ? 1200 : spec.wifi ? 238000 : 14000) + toks.length * (avr ? 9 : 14) + included.size * 1900, heap = (avr ? (spec.ram < 1000 ? 40 : 188) : spec.ram < 30000 ? 2100 : 21000) + ram;
+  if (avr && heap > spec.ram) return { ok: false, diags: [...diags, { file: 'main.ino', line: 1, col: 1, sev: 'error', msg: `Not enough memory: global variables use ${heap} bytes of ${spec.ram}` }] };
   return {
     ok: true, diags, bytes, ram: heap,
     instantiate(h) {
